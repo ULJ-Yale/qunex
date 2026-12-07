@@ -20,6 +20,8 @@ the CI workflow.
   still asks for the CSV file.
 - ``dwi_legacy_gpu``: ``--nogpu`` given bare is accepted, and ``--nogpu=true``
   asks for the cpu as well.
+- ``dwi_bedpostx_gpu``: a completed run is recognised for every model, model 1
+  included, and ``--nonlinear`` is handed on to bedpostx.
 - ``run_qc``: a failed QC makes the script exit non-zero, which is all gmri
   judges a bash command by, also when a later session succeeds.
 - ``run_qc``: the other modalities still render their custom scenes.
@@ -230,6 +232,86 @@ def test_dwi_legacy_gpu_takes_nogpu_bare_or_with_a_value(tmp_path, nogpu, expect
     assert "Unrecognized Option" not in result.stdout
     assert f"No GPU: {expected}".strip() in reported(result), result.stdout
     assert "Spin Echo field map images not found" in result.stdout
+
+
+# dwi_bedpostx_gpu
+
+
+@pytest.fixture
+def bedpostx_study(tmp_path):
+    """
+    A study with one session, and a bedpostx_gpu that records its arguments
+    and writes what bedpostx leaves for the model it is given: th, ph and f
+    samples per fibre, large enough for the completion check, the sum of the
+    fibre fractions, and the parameter of models 2 and 3.
+    """
+    study = tmp_path / "study"
+    (study / "sessions" / "S1" / "hcp" / "S1" / "T1w" / "Diffusion").mkdir(parents=True)
+    args_log = tmp_path / "bedpostx.args"
+    write_stub(
+        tmp_path / "stubs",
+        "bedpostx_gpu",
+        f'printf "%s\\n" "$@" > "{args_log}"\n'
+        'out="$1.bedpostX"; mkdir -p "$out"; shift\n'
+        "while [ -n \"$1\" ]; do case \"$1\" in\n"
+        '  -n) n=$2; shift ;; -model) model=$2; shift ;;\n'
+        "esac; shift; done\n"
+        'for i in $(seq 1 "$n"); do for p in th ph f; do\n'
+        '  head -c 2000000 /dev/zero > "$out/merged_${p}${i}samples.nii.gz"\n'
+        "done; done\n"
+        'touch "$out/mean_fsumsamples.nii.gz"\n'
+        '[ "$model" = 2 ] && touch "$out/mean_d_stdsamples.nii.gz"\n'
+        '[ "$model" = 3 ] && touch "$out/mean_Rsamples.nii.gz"\n'
+        "exit 0",
+    )
+    return study, args_log
+
+
+def run_bedpostx(tmp_path, study, *args):
+    return run_script(
+        tmp_path,
+        "dwi_bedpostx_gpu",
+        [f"--studyfolder={study}", "--sessions=S1", "--fibers=2", *args],
+        FSLBINDIR=str(tmp_path / "stubs"),
+    )
+
+
+@pytest.mark.parametrize("model", ["1", "2", "3"])
+def test_dwi_bedpostx_gpu_recognises_a_completed_run(bedpostx_study, tmp_path, model):
+    study, args_log = bedpostx_study
+
+    # model 1 had no file to check, so a run that completed was reported as
+    # failed, and the next run did not see it and ran bedpostx again
+    result = run_bedpostx(tmp_path, study, f"--model={model}")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert args_log.is_file()
+
+    args_log.unlink()
+    result = run_bedpostx(tmp_path, study, f"--model={model}")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "bedpostx outputs found and completed for S1" in result.stdout
+    assert not args_log.exists()
+
+
+@pytest.mark.parametrize(
+    "nonlinear, expected",
+    [
+        (["--nonlinear"], True),
+        (["--nonlinear=yes"], True),
+        (["--nonlinear=true"], True),
+        (["--nonlinear=no"], False),
+        ([], False),
+    ],
+)
+def test_dwi_bedpostx_gpu_hands_on_nonlinear(bedpostx_study, tmp_path, nonlinear, expected):
+    study, args_log = bedpostx_study
+
+    result = run_bedpostx(tmp_path, study, "--model=1", *nonlinear)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert ("--nonlinear" in args_log.read_text().splitlines()) == expected
+    state = "yes" if expected else "no"
+    assert f"Nonlinear initialisation: {state}" in reported(result), result.stdout
 
 
 # run_qc

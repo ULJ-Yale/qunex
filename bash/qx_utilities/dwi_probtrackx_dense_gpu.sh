@@ -64,7 +64,8 @@ Parameters:
     --overwrite (str, default 'no'):
         Whether to overwrite existing data (yes) or not (no). Note that
         previous data is deleted before the run, so in the case of a failed
-        command run, previous results are lost.
+        command run, previous results are lost. With --postprocess='only',
+        only the post-processing is redone.
 
     --omatrix1 (str):
         Specify if you wish to run matrix 1 model [yes or omit flag]
@@ -119,6 +120,18 @@ Parameters:
     --nogpu (flag, default 'no'):
         If set, this command will be processed using a CPU instead of a GPU.
 
+    --postprocess (str, default 'yes'):
+        Whether to post-process the tracked matrices into the dense
+        connectomes:
+
+        - 'yes' ... track and post-process. A matrix an earlier run tracked
+          but did not post-process is only post-processed,
+        - 'no' ... only track, and leave the post-processing for a later run,
+        - 'only' ... only post-process the matrices an earlier run tracked.
+
+        See the note on running the tracking and the post-processing as
+        separate jobs below.
+
 Output files:
     Dense Connectome CIFTI Results in MNI space for Matrix1 will be here::
 
@@ -157,6 +170,18 @@ Notes:
             <sessionsfolder>/<session>/hcp/<session>/MNINonLinear/Results/Tractography/<MatrixName>_waytotnorm.dconn.nii.gz
             <sessionsfolder>/<session>/hcp/<session>/MNINonLinear/Results/Tractography/<MatrixName>_waytotnorm_log.dconn.nii.gz
 
+    Running the tracking and the post-processing as separate jobs:
+        Only the tracking uses the GPU. The post-processing, which turns the
+        tracked matrix into the dense connectomes with wb_command and
+        compresses them, runs on the CPU and holds the GPU while it does. To
+        free the GPU sooner, run the command with --postprocess='no' in a GPU
+        job, and, once that job has finished, again with --postprocess='only'
+        in a CPU job. A matrix is marked as tracked with
+        ``Mat<N>_tracking.done`` in the Tractography folder once probtrackx
+        has completed, and a run with --postprocess='yes' (the default) also
+        uses it: after a failed post-processing it post-processes the matrix
+        again without tracking it again.
+
     Apptainer (Singularity) and GPU support:
         If nogpu is not provided, this command will facilitate GPUs to speed
         up processing. Since the command uses CUDA binaries, an NVIDIA GPU
@@ -190,6 +215,25 @@ Examples:
             --nsamplesmatrix1='10000' \\
             --overwrite='no' \\
             --nogpu='yes'
+
+    Example with the tracking in a GPU job and the post-processing in a
+    CPU job, run once the GPU job has finished:
+
+    ::
+
+        qunex dwi_probtrackx_dense_gpu \\
+            --studyfolder='<path_to_study_folder>' \\
+            --sessions='<comma_separated_list_of_cases>' \\
+            --scheduler='<name_of_scheduler_and_gpu_options>' \\
+            --omatrix3='yes' \\
+            --postprocess='no'
+
+        qunex dwi_probtrackx_dense_gpu \\
+            --studyfolder='<path_to_study_folder>' \\
+            --sessions='<comma_separated_list_of_cases>' \\
+            --scheduler='<name_of_scheduler_and_cpu_options>' \\
+            --omatrix3='yes' \\
+            --postprocess='only'
 
 EOF
     exit 0
@@ -238,6 +282,7 @@ get_options() {
     unset force_matrix1
     unset nogpu
     unset DiffusionFolder
+    unset PostProcess
 
     # -- Parse arguments
     StudyFolder=`opts_GetOpt "--studyfolder" $@`
@@ -263,6 +308,7 @@ get_options() {
     # --nogpu='true' asks for the cpu as well
     if [[ "${nogpu,,}" == "true" ]] || [[ "${nogpu,,}" == "yes" ]]; then nogpu="yes"; fi
     DiffusionFolder=`opts_GetOpt "--diffusion_folder" $@`
+    PostProcess=`opts_GetOpt "--postprocess" $@`
 
     # the sessions are in the sessions folder of the study, unless
     # --sessionsfolder names another one
@@ -297,6 +343,15 @@ get_options() {
         MNumber="1"
     elif [[ "$MatrixThree" == "yes" ]]; then
         MNumber="3"
+    fi
+
+    # -- post-processing: yes, no or only
+    PostProcess="${PostProcess,,}"
+    if [[ -z ${PostProcess} ]]; then PostProcess="yes"; fi
+    if [[ ${PostProcess} != "yes" ]] && [[ ${PostProcess} != "no" ]] && [[ ${PostProcess} != "only" ]]; then
+        echo "ERROR: --postprocess has to be yes, no or only, not '${PostProcess}'"
+        echo ""
+        exit 1
     fi
 
     # -- Optional parameters
@@ -365,10 +420,82 @@ get_options() {
     echo "   Force Matrix1: ${force_matrix1}"
     echo "   Overwrite prior run: ${Overwrite}"
     echo "   No GPU: ${nogpu}"
+    echo "   Post-processing: ${PostProcess}"
     echo "-- ${scriptName}: Specified Command-Line Options - End --"
     echo ""
     echo "------------------------- Start of work --------------------------------"
     echo ""
+}
+
+# -- a matrix counts as complete only if its dconn exists and has the expected size
+dconn_complete() {
+    local dconn="${OutFolder}/Conn${1}.dconn.nii.gz"
+    local actualfilesize
+    if [[ ! -f ${dconn} ]]; then return 1; fi
+    actualfilesize=`wc -c < "${dconn}" 2> /dev/null`
+    [[ ${actualfilesize:-0} -ge ${minimumfilesize} ]]
+}
+
+# -- a matrix is tracked once run_matrix<N>.sh has marked it; the
+#    post-processing compresses it once it has converted it
+tracking_complete() {
+    [[ -f ${OutFolder}/Mat${1}_tracking.done ]] \
+        && { [[ -f ${OutFolder}/fdt_matrix${1}.dot ]] || [[ -f ${OutFolder}/fdt_matrix${1}.dot.gz ]]; }
+}
+
+# -- tracks a matrix, and post-processes it unless --postprocess is no
+track_matrix() {
+    local MNum=$1
+    local NSamples=$2
+    local status
+    local matrix_command=("${ScriptsFolder}/run_matrix${MNum}.sh" "${SessionsFolder}" "${CASE}" "${NSamples}"
+        "${distance_correction}" "${store_streamlines_length}" "${nogpu}" "${DiffusionFolder}" "${PostProcess}")
+
+    echo ""
+    echo "ProbtrackX Matrix ${MNum} solution and dense connectome incomplete for $CASE. Starting run with $NSamples samples..."
+    echo ""
+    echo "Running the following probtrackX GPU command: "
+    echo ""
+    echo "---------------------------"
+    echo ""
+    echo "  $(printf ' %q' "${matrix_command[@]}")"
+    echo ""
+    echo "---------------------------"
+
+    "${matrix_command[@]}"
+    status=$?
+    if [[ ${status} -ne 0 ]]; then
+        echo ""
+        echo "ERROR: run_matrix${MNum}.sh exited with code ${status} for $CASE."
+        echo ""
+    fi
+    return ${status}
+}
+
+# -- post-processes a matrix an earlier run tracked, without tracking it again;
+#    whether it worked is judged by the dconn it writes
+post_process_matrix() {
+    local MNum=$1
+    local matrix
+    local post_command=("${ScriptsFolder}/post_proc_matrix${MNum}.sh" "${SessionsFolder}" "${CASE}"
+        "${QUNEXLIBRARYETC}/diffusion_tractography_dense/templates" "Conn${MNum}.dconn.nii")
+
+    echo ""
+    echo "ProbtrackX Matrix ${MNum} was tracked for $CASE, running its post-processing only:"
+    echo ""
+
+    # -- a matrix post-processed before was compressed, and is converted again
+    #    from the uncompressed one, the streamline lengths too
+    for matrix in fdt_matrix${MNum} fdt_matrix${MNum}_lengths; do
+        if [[ ! -f ${OutFolder}/${matrix}.dot ]] && [[ -f ${OutFolder}/${matrix}.dot.gz ]]; then
+            echo "  Decompressing ${OutFolder}/${matrix}.dot.gz"
+            gzip -d -f "${OutFolder}/${matrix}.dot.gz" || return 1
+        fi
+    done
+    echo "  $(printf ' %q' "${post_command[@]}")"
+    echo ""
+
+    bash "${post_command[@]}"
 }
 
 ######################################### DO WORK ##########################################
@@ -398,12 +525,16 @@ main() {
         if [[ "$MNum" == "1" ]]; then NSamples="${NSamplesMatrixOne}"; fi
         if [[ "$MNum" == "3" ]]; then NSamples="${NSamplesMatrixThree}"; fi
 
-        # -- Check of overwrite flag was set
+        # -- Check of overwrite flag was set, a post-processing only run keeps
+        #    the tracking it is to post-process
         if [[ "$Overwrite" == "yes" ]]; then
             echo ""
             echo " --- Removing existing Probtrackxgpu Matrix${MNum} dense run for $CASE..."
             echo ""
             rm -f ${OutFolder}/Conn${MNum}.dconn.nii.gz &> /dev/null
+            if [[ "$PostProcess" != "only" ]]; then
+                rm -f ${OutFolder}/Mat${MNum}_tracking.done &> /dev/null
+            fi
         fi
 
         # -- Check for Matrix completion
@@ -411,16 +542,9 @@ main() {
         echo "Checking if ProbtrackX Matrix ${MNum} and dense connectome was completed on $CASE..."
         echo ""
 
-        # -- a run counts as complete only if the dconn exists and has the expected size
         MatrixComplete="no"
-        if [[ -f ${OutFolder}/Conn${MNum}.dconn.nii.gz ]]; then
-            actualfilesize=`wc -c < "$OutFolder"/Conn${MNum}.dconn.nii.gz 2> /dev/null`
-            if [[ ${actualfilesize:-0} -ge ${minimumfilesize} ]]; then
-                MatrixComplete="yes"
-            fi
-        fi
-
-        if [[ "$MatrixComplete" == "yes" ]]; then
+        if dconn_complete ${MNum}; then
+            MatrixComplete="yes"
             echo ""
             echo "DONE -- ProbtrackX Matrix ${MNum} solution and dense connectome was completed for ${CASE}"
             echo "To re-run set overwrite flag to 'yes'"
@@ -437,35 +561,28 @@ main() {
                 rm -f ${OutFolder}/Conn${MNum}.dconn.nii.gz &> /dev/null
             fi
 
-            # -- If run is incomplete perform run for Matrix
-            echo ""
-            echo "ProbtrackX Matrix ${MNum} solution and dense connectome incomplete for $CASE. Starting run with $NSamples samples..."
-            echo ""
-
-            # -- Command to run
-            DWIprobtrackxDenseGPUCommand="${ScriptsFolder}/run_matrix${MNum}.sh ${SessionsFolder} ${CASE} ${NSamples} ${distance_correction} ${store_streamlines_length} ${nogpu} ${DiffusionFolder}"
-
-            # -- Echo the command
-            echo "Running the following probtrackX GPU command: "
-            echo ""
-            echo "---------------------------"
-            echo ""
-            echo "   ${DWIprobtrackxDenseGPUCommand}"
-            echo ""
-            echo "---------------------------"
-
-            # -- Eval the command
-            eval "${DWIprobtrackxDenseGPUCommand}"
-            MatrixStatus=$?
-
-            # -- the run has to have exited cleanly and written a full dconn
-            if [[ ${MatrixStatus} -ne 0 ]]; then
+            if tracking_complete ${MNum}; then
+                # -- a tracked matrix is not tracked again
+                if [[ "$PostProcess" == "no" ]]; then
+                    echo ""
+                    echo "ProbtrackX Matrix ${MNum} was already tracked for $CASE, post-process it with --postprocess='only'."
+                    echo ""
+                    MatrixComplete="yes"
+                else
+                    post_process_matrix ${MNum}
+                    if dconn_complete ${MNum}; then MatrixComplete="yes"; fi
+                fi
+            elif [[ "$PostProcess" == "only" ]]; then
                 echo ""
-                echo "ERROR: run_matrix${MNum}.sh exited with code ${MatrixStatus} for $CASE."
+                echo "ERROR: ProbtrackX Matrix ${MNum} has not been tracked for $CASE, there is nothing to post-process."
+                echo "ERROR: Track it with --postprocess='no' or 'yes' first."
                 echo ""
-            elif [[ -f ${OutFolder}/Conn${MNum}.dconn.nii.gz ]]; then
-                actualfilesize=`wc -c < "$OutFolder"/Conn${MNum}.dconn.nii.gz 2> /dev/null`
-                if [[ ${actualfilesize:-0} -ge ${minimumfilesize} ]]; then
+            elif track_matrix ${MNum} ${NSamples}; then
+                # -- the run has to have written a full dconn, or with
+                #    --postprocess='no' the tracked matrix
+                if dconn_complete ${MNum}; then
+                    MatrixComplete="yes"
+                elif [[ "$PostProcess" == "no" ]] && tracking_complete ${MNum}; then
                     MatrixComplete="yes"
                 fi
             fi
