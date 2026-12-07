@@ -1,5 +1,5 @@
 version: 1
-generated_at: '2026-10-18T01:39:34.617752+00:00'
+generated_at: '2026-12-07T08:18:37.676556+00:00'
 source:
     id: core
 commands:
@@ -1523,6 +1523,11 @@ commands:
         type: str
         default: 'yes'
         description: Replace the default Gaussian noise assumption with rician noise ('yes'/'no').
+    -   name: nonlinear
+        type: flag
+        default: 'no'
+        description: If set, the fit is initialised with unconstrained nonlinear fitting (``--nonlinear``) instead of bedpostx's
+            default constrained one (``--cnonlinear``). Try it when model 1 leaves non-finite fibre fractions in some voxels.
     -   name: gradnonlin
         type: str
         default: detailed below
@@ -1989,7 +1994,8 @@ commands:
         type: str
         default: 'no'
         description: Whether to overwrite existing data (yes) or not (no). Note that previous data is deleted before the run,
-            so in the case of a failed command run, previous results are lost.
+            so in the case of a failed command run, previous results are lost. With --postprocess='only', only the post-processing
+            is redone.
     -   name: omatrix1
         type: str
         default: null
@@ -2055,6 +2061,10 @@ commands:
         type: str
         default: '0.5'
         description: Generic parameter set by default (will be parameterized in the future).
+    -   name: postprocess
+        type: str
+        default: 'yes'
+        description: 'Whether to post-process the tracked matrices into the dense connectomes:'
     returns: []
     origin: core
 -   name: dwi_seed_tractography_dense

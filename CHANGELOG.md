@@ -10,6 +10,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 * Longitudinal `hcp_fmri_volume` and `hcp_diffusion` no longer need anything from the sessions' `unprocessed` folders; they check for the cross-sectional outputs they reuse instead.
 * Longitudinal HCP commands are now judged by the pipeline's exit code instead of a test file, which marked successful runs as failed.
+* Fixed some bugs in the DWI pipeline.
+* `dwi_probtrackx_dense_gpu` can now run the GPU tracking and the CPU post-processing as separate jobs (`--postprocess`), and redoes a failed post-processing without tracking again.
 
 ## 1.5.4
 
