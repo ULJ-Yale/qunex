@@ -1497,6 +1497,58 @@ def remove_session_block(file_path, session_id):
         file.write(updated_content)
 
 
+# the keys of a list file that name files. The MATLAB reader looks for them
+# anywhere in a line, so no other key can end in one, as `profile` does in `file`
+LIST_FILE_KEYS = ("roi", "file", "conc", "fidl", "glm", "folder", "session id", "subject id")
+
+
+def _check_list_info(info):
+    """The fields `info` names, refusing those a list file can not hold."""
+    fields = [e.strip() for e in re.split(r"[,|]", info or "") if e.strip()]
+    refused = [
+        e for e in fields
+        if e in ("id", "session") or ":" in e or e.endswith(LIST_FILE_KEYS)
+    ]
+    if refused:
+        raise ge.CommandFailed(
+            "create_list",
+            "Invalid info parameter",
+            "These fields can not be added to a list file: %s" % (", ".join(refused)),
+            "A field can not be named id or session, or end in: %s"
+            % (", ".join(LIST_FILE_KEYS)),
+        )
+    return fields
+
+
+def _list_info(sessions_list, fields):
+    """
+    The lines that state the `fields` of each session, by its id. Every session
+    has to have them all: an analysis would else leave it out or misplace it.
+    """
+    lines = {}
+    problems = []
+    for session in sessions_list:
+        lines[session["id"]] = []
+        for field in fields:
+            value = session.get(field)
+            # a session taken from a list file holds a list of values
+            value = value[0] if isinstance(value, list) and len(value) == 1 else value
+            if not isinstance(value, str) or not value.strip():
+                problems.append("session %s has no %s" % (session["id"], field))
+            elif ":" in value:
+                problems.append("session %s: %s has a colon in it" % (session["id"], field))
+            else:
+                lines[session["id"]].append("    %s:%s" % (field, value.strip()))
+    if problems:
+        raise ge.CommandFailed(
+            "create_list",
+            "Session information missing",
+            *problems,
+            "Please add it to the batch file, or check the info parameter!",
+        )
+    return lines
+
+
 def create_list(
     sessionsfolder=None,
     batchfile=None,
@@ -1515,9 +1567,11 @@ def create_list(
     overwrite="no",
     check="yes",
     studyfolder=None,
+    info=None,
+    results=None,
 ):
     """
-    ``create_list [studyfolder=<path to study folder>] [sessionsfolder=<studyfolder>/sessions] [batchfile=None] [sessions=None] [filter=None] [listfile=None] [bolds=None] [conc=None] [fidl=None] [glm=None] [roi=None] [boldname="bold"] [bold_tail=".nii.gz"] [img_suffix=""] [bold_variant=""] [overwrite="no"] [check="yes"]``
+    ``create_list [studyfolder=<path to study folder>] [sessionsfolder=<studyfolder>/sessions] [batchfile=None] [sessions=None] [filter=None] [listfile=None] [bolds=None] [conc=None] [fidl=None] [glm=None] [roi=None] [boldname="bold"] [bold_tail=".nii.gz"] [img_suffix=""] [bold_variant=""] [overwrite="no"] [check="yes"] [info=None] [results=None]``
 
     Create a .list formatted file for the specified sessions
 
@@ -1604,6 +1658,16 @@ def create_list(
             `<session id>/images<img_suffix>/<roi>` will be added to the list.
             Note that `<roi>` can include a path, e.g.:
             `segmentation/freesurfer/mri/aparc+aseg_bold.nii.gz`.
+
+        --results (str, default None):
+            If provided, the specified folder that resides in
+            `<session id>/images<img_suffix>/<results>` will be added to the
+            list, e.g. `diffusion/whim`.
+
+        --info (str, default None):
+            A comma separated list of the fields of the batch file to add to
+            each session in the list, e.g. `group,age`. Commands that compare
+            groups of sessions, such as `fsl_whim_glm`, read them from there.
 
         --overwrite (str, default 'no'):
             What to do if the specified list file already exists.
@@ -1732,10 +1796,33 @@ def create_list(
 
                     roi:<sessionsfolder>/<session id>/images<img_suffix>/<roi>
 
+            results:
+                To include a folder with results, provide a `results` parameter,
+                a path relative to the `images<img_suffix>` folder. It will be
+                listed as::
+
+                    folder:<sessionsfolder>/<session id>/images<img_suffix>/<results>
+
                 Note that for all the files the function expects the files to be
                 present in the correct places within the QuNex sessions folder
                 structure. For ROI files provide the relative path from the
                 `images<img_suffix>` folder.
+
+        Information on the sessions:
+            The fields the batch file states for a session, such as its group
+            or age, can be added to the list with the `info` parameter::
+
+                session id: OP101
+                    group:patient
+                    age:34
+                    folder:<sessionsfolder>/OP101/images/diffusion/whim
+
+            Every listed session has to have all the fields, otherwise no list
+            is created. Commands that do not use them ignore them, and the
+            `filter` parameter can select by them when the list is used in the
+            place of a batch file. A field can not be named `id` or `session`,
+            or end in a word the list uses for files (`roi`, `file`, `conc`,
+            `fidl`, `glm`, `folder`), and its value can not have a colon in it.
 
         Checking for presence of files:
             By default the function checks if the files listed indeed exist. If
@@ -1798,6 +1885,18 @@ def create_list(
             fidl:<sessionsfolder>/<session id>/images/functional/events/EC.fidl
             glm:<sessionsfolder>/<session id>/images/functional/bold_conc_EC_s_hpss_res-mVWMWB1de_Bcoeff.nii.gz
             roi:<sessionsfolder>/<session id>/images/segmentation/hcp/fsaverage_LR32k/aparc.32k_fs_LR.dlabel.nii
+
+        The command::
+
+            qunex create_list \\
+                --studyfolder="/studies/myStudy" \\
+                --batchfile="processing/batch.txt" \\
+                --listfile="processing/lists/whim.list" \\
+                --info="group,age" \\
+                --results="diffusion/whim"
+
+        will create a list file that states the group and the age of each
+        session, and the folder with its WHIM results, for `fsl_whim_glm`.
     """
 
     print("Running create_list\n==================")
@@ -1841,6 +1940,7 @@ def create_list(
         filter = None
 
     # --- prepare parameters
+    info_fields = _check_list_info(info)
     boldtags, boldnums = None, None
 
     if bolds:
@@ -1941,11 +2041,13 @@ def create_list(
         )
 
     # --- generate list entries
+    info_lines = _list_info(sessions_list, info_fields)
     lines = []
 
     for session in sessions_list:
         session_lines = []
         session_lines.append("session id: %s" % (session["id"]))
+        session_lines += info_lines[session["id"]]
         skip_session = False
 
         if boldnums:
@@ -1998,6 +2100,14 @@ def create_list(
             include_file = check_file(tfile)
             if include_file:
                 session_lines.append("    roi:" + tfile)
+            else:
+                skip_session = True
+
+        if results:
+            tfile = os.path.join(sessionsfolder, session["id"], images_folder, results)
+            include_file = check_file(tfile)
+            if include_file:
+                session_lines.append("    folder:" + tfile)
             else:
                 skip_session = True
 

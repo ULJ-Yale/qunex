@@ -1,5 +1,5 @@
 version: 1
-generated_at: '2026-12-12T09:06:22.972961+00:00'
+generated_at: '2026-12-12T09:43:40.833683+00:00'
 source:
     id: core
 commands:
@@ -1093,7 +1093,7 @@ commands:
     language: python
     call: create_list [studyfolder=<path to study folder>] [sessionsfolder=<studyfolder>/sessions] [batchfile=None] [sessions=None]
         [filter=None] [listfile=None] [bolds=None] [conc=None] [fidl=None] [glm=None] [roi=None] [boldname="bold"] [bold_tail=".nii.gz"]
-        [img_suffix=""] [bold_variant=""] [overwrite="no"] [check="yes"]
+        [img_suffix=""] [bold_variant=""] [overwrite="no"] [check="yes"] [info=None] [results=None]
     description: Create a .list formatted file for the specified sessions
     type: utility
     args:
@@ -1178,6 +1178,16 @@ commands:
         default: null
         description: The path to the study folder. The sessions are in its `sessions` folder, unless --sessionsfolder names
             another one.
+    -   name: info
+        type: str
+        default: None
+        description: A comma separated list of the fields of the batch file to add to each session in the list, e.g. `group,age`.
+            Commands that compare groups of sessions, such as `fsl_whim_glm`, read them from there.
+    -   name: results
+        type: str
+        default: None
+        description: If provided, the specified folder that resides in `<session id>/images<img_suffix>/<results>` will be
+            added to the list, e.g. `diffusion/whim`.
     options: []
     returns: []
     origin: core
