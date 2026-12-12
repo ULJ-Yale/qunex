@@ -621,6 +621,9 @@ arglist = [
         "",
         is_none,
     ],
+    ["# --- map_hcp_data options"],
+    ["mappings", "", is_none],
+    ["mapping_config", "", is_none],
     [
         "hcp_nifti_tail",
         "",

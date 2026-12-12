@@ -1,5 +1,5 @@
 version: 1
-generated_at: '2026-11-11T07:54:23.890538+00:00'
+generated_at: '2026-12-12T09:06:22.972961+00:00'
 source:
     id: core
 commands:
@@ -9808,6 +9808,18 @@ commands:
         type: int
         default: '1'
         description: How many sessions to run in parallel.
+    -   name: mappings
+        type: str
+        default: detailed below
+        description: A comma separated list of the mappings to carry out, e.g. 'diffusion,mmorf_xfms', or 'all' for every
+            mapping in the configuration. If not specified, 'structural', 'segmentation', 'surface' and 'functional' are mapped,
+            along with the mappings of your own configuration that are marked as default. With 'all', a mapping the session
+            has no data for is skipped; a mapping that is named or a default one is then reported as failed.
+    -   name: mapping_config
+        type: str
+        default: ''
+        description: The path to a YAML file with mappings of your own. They are added to the ones QuNex ships, and one with
+            the name of a shipped mapping replaces it. See Notes for the format.
     -   name: hcp_suffix
         type: str
         default: ''
@@ -9822,7 +9834,7 @@ commands:
         description: The tail to use for the volume files to map from the HCP file structure.
     -   name: hcp_cifti_tail
         type: str
-        default: ''
+        default: _Atlas
         description: The tail to use for the surface files to map from the HCP file structure.
     -   name: bolds
         type: str

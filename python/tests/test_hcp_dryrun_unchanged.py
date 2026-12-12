@@ -535,12 +535,13 @@ def test_map_hcp_data_dry_run_changes_nothing(session, tmp_path, no_external):
     assert "test, not copied: %s" % os.path.join(surface, "sess-01.L.midthickness") in text
     assert "test, not written: %s" % os.path.join(surface, "sess-01.32k_fs_LR.wb.spec") in text
     assert "test, not copied: %s" % os.path.join(mni, "Results", "BOLD_1", "BOLD_1.nii.gz") in text
-    assert "test, not written: %s" % os.path.join(
-        images, "functional", "movement", "bold1_mov.dat"
+    assert "test, not written: %s -> %s" % (
+        os.path.join(mni, "Results", "BOLD_1", "Movement_Regressors.txt"),
+        os.path.join(images, "functional", "movement", "bold1_mov.dat"),
     ) in text
     assert "ERROR" not in text, text
     assert log.status[1] == (
-        "T1: would be copied, aseg+aparc hires: would be copied lores: would be generated, "
-        "surface: ok, bolds ok: 2, bolds failed: 0, bolds skipped: 0"
+        "structural: would be mapped 1; segmentation: would be mapped 2; "
+        "surface: would be mapped 2; functional: bolds ok 2, failed 0, skipped 0"
     )
     assert log.status[2] == 0
