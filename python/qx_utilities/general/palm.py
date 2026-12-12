@@ -1346,7 +1346,7 @@ def create_ws_palm_design(factors=None, nsubjects=None, root=None):
     Notes:
         create_ws_palm_design prepares the design file, t-contrasts, f-contrasts
         and exchangebility block files for a single group within-subject PALM
-        designs. It supports full factorial designs with up to three factors.
+        designs. It supports full factorial designs with up to four factors.
 
         The function assumes the data to be organized by subject and the first
         specified factor to be the slowest varying one. The factors, their
@@ -1368,7 +1368,7 @@ def create_ws_palm_design(factors=None, nsubjects=None, root=None):
         4. factor design::
 
             F1, F2, F3, F4, F1*F2, F1*F3, F1*F4, F2*F3, F2*F4, F3*F4, F1*F2*F3,
-            F1*F2*F4, F2*F3*F4, F1*F2*F3*F4, subjects
+            F1*F2*F4, F1*F3*F4, F2*F3*F4, F1*F2*F3*F4, subjects
 
         t-tests will be specified in order and f-tests will be specified in the same
         order as above.
@@ -1390,6 +1390,13 @@ def create_ws_palm_design(factors=None, nsubjects=None, root=None):
             "Please, check your command!",
         )
     factors = [int(e) for e in factors.split(",")]
+    if len(factors) > 4:
+        raise ge.CommandError(
+            "create_ws_palm_design",
+            "Too many factors",
+            f"{len(factors)} factors were specified, designs with up to 4 are supported!",
+            "Please, check your command!",
+        )
 
     if nsubjects is None:
         raise ge.CommandError(
@@ -1491,6 +1498,7 @@ def create_ws_palm_design(factors=None, nsubjects=None, root=None):
 
                             i123 = [i * j * k for i in f1l for j in f2l for k in f3l]
                             i124 = [i * j * k for i in f1l for j in f2l for k in f4l]
+                            i134 = [i * j * k for i in f1l for j in f3l for k in f4l]
                             i234 = [i * j * k for i in f2l for j in f3l for k in f4l]
 
                             i1234 = [
@@ -1498,7 +1506,7 @@ def create_ws_palm_design(factors=None, nsubjects=None, root=None):
                                 for i in f1l
                                 for j in f2l
                                 for k in f3l
-                                for ln in f3l
+                                for ln in f4l
                             ]
 
                             line += (
@@ -1510,6 +1518,7 @@ def create_ws_palm_design(factors=None, nsubjects=None, root=None):
                                 + i34
                                 + i123
                                 + i124
+                                + i134
                                 + i234
                                 + i1234
                             )
@@ -1531,6 +1540,7 @@ def create_ws_palm_design(factors=None, nsubjects=None, root=None):
     for s in range(nsubjects):
         for ln in range(nlevels):
             print(s + 1, file=ebf)
+    ebf.close()
 
     # -------------------------------------------------------------
     #                                       create t-contrasts file
@@ -1561,7 +1571,8 @@ def create_ws_palm_design(factors=None, nsubjects=None, root=None):
             dvars[2] * dvars[3],
             dvars[0] * dvars[1] * dvars[2],
             dvars[0] * dvars[1] * dvars[3],
-            dvars[1] * dvars[2] * dvars[2],
+            dvars[0] * dvars[2] * dvars[3],
+            dvars[1] * dvars[2] * dvars[3],
             dvars[0] * dvars[1] * dvars[2] * dvars[3],
         ]
 
@@ -1578,7 +1589,7 @@ def create_ws_palm_design(factors=None, nsubjects=None, root=None):
 
     # -------------------------------------------------------------
     #                                       create f-contrasts file
-    fperd = {1: 1, 2: 3, 3: 7, 4: 14}
+    fperd = {1: 1, 2: 3, 3: 7, 4: 15}
     nfac = fperd[nfactors]
     code = {True: 1, False: 0}
 
