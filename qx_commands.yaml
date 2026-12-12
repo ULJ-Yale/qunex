@@ -3455,6 +3455,259 @@ commands:
             e.g. "--ICs=melodic_IC --mix=melodic_mix". The output folder can be set here with -o or --outdir.
     returns: []
     origin: core
+-   name: fsl_whim_glm
+    aliases: []
+    path: qx_utilities.processing.fsl_whim_glm.fsl_whim_glm
+    language: python
+    call: fsl_whim_glm [studyfolder=<path to study folder>] [sessionsfolder=<studyfolder>/sessions] [... processing options]
+    description: Compare the metrics of fsl_whim_metrics between groups of sessions, or relate them to covariates, separately
+        for each fibre.
+    type: processing.study
+    args:
+    -   name: sessions
+        type: str
+        default: ''
+        description: A list of sessions to compare.
+    -   name: options
+        type: null
+        default: null
+        description: null
+    -   name: overwrite
+        type: str
+        default: 'no'
+        description: Whether to overwrite existing data (yes) or not (no). The results of PALM are kept.
+    -   name: thread
+        type: null
+        default: null
+        description: null
+    options:
+    -   name: batchfile
+        type: str
+        default: ''
+        description: 'The sessions to compare: a list file made with create_list, or the batch.txt file with all the sessions
+            information. Each session has to have a `group: <name>` line, unless all of them are one group that is related
+            to covariates.'
+    -   name: filter
+        type: str
+        default: ''
+        description: An optional parameter given as "key:value|key:value" string. Can be used for filtering session information
+            to those that match all of the keys, e.g. "site:1".
+    -   name: studyfolder
+        type: str
+        default: null
+        description: The path to the study folder. The sessions are in its `sessions` folder, unless --sessionsfolder names
+            another one.
+    -   name: sessionsfolder
+        type: str
+        default: <studyfolder>/sessions
+        description: The path to the folder with the sessions. Set it only when the sessions are not in the `sessions` folder
+            of the study. With neither --studyfolder nor --sessionsfolder given, the current folder is used.
+    -   name: logfolder
+        type: str
+        default: ''
+        description: The path to the folder where logs are to be stored, if other than default.
+    -   name: img_suffix
+        type: str
+        default: ''
+        description: Specifies a suffix for 'images' folder to enable support for multiple parallel workflows.
+    -   name: whim_outdir
+        type: str
+        default: <studyfolder>/analysis/whim
+        description: The folder to write to. Set it to keep several comparisons.
+    -   name: whim_name
+        type: str
+        default: whim
+        description: The name of the folder with the metrics, in images/diffusion of a session. A `folder` that the list file
+            states is used before it.
+    -   name: whim_mask
+        type: str
+        default: ''
+        description: The voxels to compare, those of 1 or more. Defaults to the mask that the metrics were made with.
+    -   name: whim_covariates
+        type: str
+        default: ''
+        description: A comma separated list of numeric fields of the sessions to add to the design, e.g. "age,iq". Each is
+            demeaned over all the sessions.
+    -   name: whim_contrasts
+        type: str
+        default: detailed below
+        description: 'A comma separated list of contrasts, each of them one of:'
+    -   name: whim_design
+        type: str
+        default: ''
+        description: A design of your own, with a row per session in the order of the batch or list file. Either an FSL design.mat
+            or a csv or text file with numbers only. It is used along with --whim_contrast_file.
+    -   name: whim_contrast_file
+        type: str
+        default: ''
+        description: The contrasts of your own design, a row each. Either an FSL design.con or a csv or text file with numbers
+            only.
+    returns: []
+    origin: core
+-   name: fsl_whim_metrics
+    aliases: []
+    path: qx_utilities.processing.fsl_whim_metrics.fsl_whim_metrics
+    language: python
+    call: fsl_whim_metrics [studyfolder=<path to study folder>] [sessionsfolder=<studyfolder>/sessions] [... processing options]
+    description: Fit the fibres of an FSL WHIM template to each session and get the metrics of each fibre.
+    type: processing.session
+    args:
+    -   name: sinfo
+        type: null
+        default: null
+        description: null
+    -   name: options
+        type: null
+        default: null
+        description: null
+    -   name: overwrite
+        type: str
+        default: 'no'
+        description: Whether to overwrite existing data (yes) or not (no).
+    -   name: thread
+        type: null
+        default: null
+        description: null
+    options:
+    -   name: batchfile
+        type: str
+        default: ''
+        description: The batch.txt file with all the sessions information.
+    -   name: sessions
+        type: str
+        default: ''
+        description: A list of sessions to process.
+    -   name: studyfolder
+        type: str
+        default: null
+        description: The path to the study folder. The sessions are in its `sessions` folder, unless --sessionsfolder names
+            another one.
+    -   name: sessionsfolder
+        type: str
+        default: <studyfolder>/sessions
+        description: The path to the folder with the sessions. Set it only when the sessions are not in the `sessions` folder
+            of the study. With neither --studyfolder nor --sessionsfolder given, the current folder is used.
+    -   name: parsessions
+        type: int
+        default: '1'
+        description: How many sessions to run in parallel.
+    -   name: logfolder
+        type: str
+        default: ''
+        description: The path to the folder where logs are to be stored, if other than default.
+    -   name: img_suffix
+        type: str
+        default: ''
+        description: Specifies a suffix for 'images' folder to enable support for multiple parallel workflows.
+    -   name: whim_template
+        type: str
+        default: null
+        description: The folder with the template, required. Build it with fsl_whim_template, which writes it to the template
+            folder of its output folder. It has to be in the space the sessions are registered to.
+    -   name: whim_mask
+        type: str
+        default: detailed below
+        description: The voxels to fit, those of 1 or more. It has to be on the grid of the template. Defaults to template_mask.nii.gz
+            of the template, or to all of the template when it has none.
+    -   name: whim_model
+        type: str
+        default: bas_dperp
+        description: 'The model to fit:'
+    -   name: whim_name
+        type: str
+        default: whim
+        description: The name of the folder to write to, in images/diffusion of the session. Set it to keep the results of
+            several templates or models.
+    -   name: whim_ncores
+        type: int
+        default: '1'
+        description: How many CPU cores to use for a session.
+    -   name: whim_xfm
+        type: str
+        default: mmorf/xfms/acpc_dc2mmorf.nii.gz
+        description: The warp from the diffusion data to the space of the template, as a path in the images folder of a session.
+            Set it for data that was not registered with HCP MMORF.
+    returns: []
+    origin: core
+-   name: fsl_whim_template
+    aliases: []
+    path: qx_utilities.processing.fsl_whim_template.fsl_whim_template
+    language: python
+    call: fsl_whim_template [studyfolder=<path to study folder>] [sessionsfolder=<studyfolder>/sessions] [... processing options]
+    description: 'Build a group template for FSL WHIM: how many fibres cross in each voxel of white matter and where they
+        point.'
+    type: processing.study
+    args:
+    -   name: sessions
+        type: str
+        default: ''
+        description: A list of sessions to build the template from.
+    -   name: options
+        type: null
+        default: null
+        description: null
+    -   name: overwrite
+        type: str
+        default: 'no'
+        description: Whether to overwrite existing data (yes) or not (no). Without it a run that was stopped goes on from
+            where it was.
+    -   name: thread
+        type: null
+        default: null
+        description: null
+    options:
+    -   name: batchfile
+        type: str
+        default: ''
+        description: The batch.txt file with all the sessions information.
+    -   name: studyfolder
+        type: str
+        default: null
+        description: The path to the study folder. The sessions are in its `sessions` folder, unless --sessionsfolder names
+            another one.
+    -   name: sessionsfolder
+        type: str
+        default: <studyfolder>/sessions
+        description: The path to the folder with the sessions. Set it only when the sessions are not in the `sessions` folder
+            of the study. With neither --studyfolder nor --sessionsfolder given, the current folder is used.
+    -   name: logfolder
+        type: str
+        default: ''
+        description: The path to the folder where logs are to be stored, if other than default.
+    -   name: img_suffix
+        type: str
+        default: ''
+        description: Specifies a suffix for 'images' folder to enable support for multiple parallel workflows.
+    -   name: whim_outdir
+        type: str
+        default: <studyfolder>/analysis/whim_template
+        description: The folder to write to.
+    -   name: whim_mask
+        type: str
+        default: ''
+        description: The voxels to fit, those of 1 or more. The mask also sets the space and the resolution of the template.
+            When not given, the command makes a 2 mm white matter mask in the space of HCP MMORF, by running FAST on the T1w
+            template of HCP Pipelines. It takes about 10 minutes.
+    -   name: whim_model
+        type: str
+        default: bas
+        description: 'The model to fit: ''bas'' (ball and sticks) or ''bas_diso'' (ball and sticks that have diffusivities
+            of their own). Only the number of fibres and their directions are used later.'
+    -   name: whim_iterations
+        type: int
+        default: '5'
+        description: How many times to go between the sessions and the group.
+    -   name: whim_ncores
+        type: int
+        default: '1'
+        description: How many CPU cores to use.
+    -   name: whim_xfm
+        type: str
+        default: mmorf/xfms/acpc_dc2mmorf.nii.gz
+        description: The warp from the diffusion data to the space of the template, as a path in the images folder of a session.
+            Set it for data that was not registered with HCP MMORF, along with --whim_mask.
+    returns: []
+    origin: core
 -   name: fz2zf
     aliases: []
     path: qx_utilities.general.nifti.fz2zf
