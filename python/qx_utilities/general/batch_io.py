@@ -72,14 +72,6 @@ class SessionList(UserList):
         - Values may be glob patterns (*, ?, [a-z]).
         """
 
-        def matches(item_value, pattern):
-            # exact match for non-strings
-            if not isinstance(item_value, str):
-                return item_value == pattern
-
-            # glob match for strings
-            return item_value == pattern or fnmatch.fnmatchcase(item_value, pattern)
-
         # normalize value to a list
         if isinstance(value, str):
             values = [e.strip() for e in value.split(",")]
@@ -92,7 +84,7 @@ class SessionList(UserList):
                 for e in self.data
                 if isinstance(e, dict)
                 and key in e
-                and any(matches(e[key], v) for v in values)
+                and any(_value_matches(e[key], v) for v in values)
             ]
         )
 
@@ -137,18 +129,11 @@ class SessionList(UserList):
             )
 
         def matches(item, key, pattern):
-            if not (isinstance(item, dict) and key in item):
-                return False
-
-            v = item[key]
-
-            # exact match for non-strings
-            if not isinstance(v, str):
-                return v == pattern
-
-            # for strings: exact or glob match
-            # (fnmatchcase is case-sensitive and does not depend on OS)
-            return v == pattern or fnmatch.fnmatchcase(v, pattern)
+            return (
+                isinstance(item, dict)
+                and key in item
+                and _value_matches(item[key], pattern)
+            )
 
         filtered_data = []
         for s in self.data:
@@ -210,6 +195,20 @@ class SessionList(UserList):
         Returns list of such items.
         """
         return SessionList([item for item in self.data if _has_value(item, key)])
+
+
+def _value_matches(value, pattern):
+    """
+    Whether the value a record has for a key is the one asked for, which can be
+    a glob pattern. A record of a `*.list` file holds a list for each of its
+    keys, which matches when any item of it does.
+    """
+    if isinstance(value, (list, tuple)):
+        return any(_value_matches(e, pattern) for e in value)
+    if not isinstance(value, str):
+        return value == pattern
+    # fnmatchcase is case-sensitive and does not depend on the OS
+    return value == pattern or fnmatch.fnmatchcase(value, pattern)
 
 
 def _has_value(item, key):

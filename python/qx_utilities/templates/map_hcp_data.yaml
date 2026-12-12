@@ -1,0 +1,104 @@
+# SPDX-FileCopyrightText: 2026 QuNex development team <https://qunex.yale.edu/>
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# What map_hcp_data maps from a session's HCP folder to its images folder.
+#
+# A study can add mappings, or replace one of these by its name, with a file of
+# its own given as --mapping_config. The keys are described in
+# `qunex map_hcp_data --help` and in the QuNex documentation.
+#
+# source: relative to <sessionsfolder>/<session>/hcp/<session><hcp_suffix>
+# target: relative to <sessionsfolder>/<session>/images<img_suffix>
+
+mappings:
+
+  # ------------------------------------------------- mapped by default
+
+  structural:
+    default: true
+    files:
+      - source: MNINonLinear/T1w.nii.gz
+        target: structural/T1.nii.gz
+
+  segmentation:
+    default: true
+    files:
+      - source: MNINonLinear/aparc+aseg.nii.gz
+        target: segmentation/freesurfer/mri/aparc+aseg_t1.nii.gz
+      - source: MNINonLinear/aparc+aseg.nii.gz
+        target: segmentation/freesurfer/mri/aparc+aseg_bold.nii.gz
+        action: resample_to_bold
+        reference: MNINonLinear/T1w_restore.2.nii.gz
+
+  surface:
+    default: true
+    files:
+      - source: MNINonLinear/fsaverage_LR32k/*.*
+        target: segmentation/hcp/fsaverage_LR32k/
+        strip_prefix: true
+
+  functional:
+    default: true
+    per: bold
+    files:
+      - source: MNINonLinear/Results{hcp_bold_variant}/{hcp_bold}/{hcp_bold}{hcp_nifti_tail}.nii.gz
+        target: functional{bold_variant}/{bold}{qx_nifti_tail}.nii.gz
+      - source: MNINonLinear/Results{hcp_bold_variant}/{hcp_bold}/{hcp_bold}{hcp_cifti_tail}.dtseries.nii
+        target: functional{bold_variant}/{bold}{qx_cifti_tail}.dtseries.nii
+      # the regressors hcp_icafix wrote, else the ones of hcp_fmri_volume
+      - source:
+          - MNINonLinear/Results{hcp_bold_variant}/{hcp_bold}/Movement_Regressors{hcp_movement_tail}.txt
+          - MNINonLinear/Results{hcp_bold_variant}/{hcp_bold}/Movement_Regressors.txt
+        target: functional{bold_variant}/movement/{bold}_mov.dat
+        action: movement
+
+  # --------------------------------- mapped when --mappings names them
+
+  diffusion:
+    files:
+      - source: T1w/Diffusion/data.nii.gz
+        target: diffusion/data.nii.gz
+      - source: T1w/Diffusion/bvals
+        target: diffusion/bvals
+      - source: T1w/Diffusion/bvecs
+        target: diffusion/bvecs
+      - source: T1w/Diffusion/nodif_brain_mask.nii.gz
+        target: diffusion/nodif_brain_mask.nii.gz
+      # only there when the gradient nonlinearities were corrected for
+      - source: T1w/Diffusion/grad_dev.nii.gz
+        target: diffusion/grad_dev.nii.gz
+        required: false
+
+  mmorf_xfms:
+    files:
+      - source: MMORFNonLinear/xfms/acpc_dc2standard.nii.gz
+        target: mmorf/xfms/acpc_dc2mmorf.nii.gz
+      - source: MMORFNonLinear/xfms/standard2acpc_dc.nii.gz
+        target: mmorf/xfms/mmorf2acpc_dc.nii.gz
+
+  mmorf_structural:
+    files:
+      - source: MMORFNonLinear/T1w.nii.gz
+        target: mmorf/structural/T1.nii.gz
+      - source: MMORFNonLinear/T1w_restore.nii.gz
+        target: mmorf/structural/T1_restore.nii.gz
+      - source: MMORFNonLinear/T1w_restore_brain.nii.gz
+        target: mmorf/structural/T1_restore_brain.nii.gz
+      - source: MMORFNonLinear/T2w.nii.gz
+        target: mmorf/structural/T2.nii.gz
+      - source: MMORFNonLinear/T2w_restore.nii.gz
+        target: mmorf/structural/T2_restore.nii.gz
+      - source: MMORFNonLinear/T2w_restore_brain.nii.gz
+        target: mmorf/structural/T2_restore_brain.nii.gz
+
+  mmorf_diffusion:
+    files:
+      - source: MMORFNonLinear/Diffusion/data_*.nii.gz
+        target: mmorf/diffusion/
+
+  mmorf_surface:
+    files:
+      - source: MMORFNonLinear/fsaverage_LR32k/*.*
+        target: mmorf/segmentation/hcp/fsaverage_LR32k/
+        strip_prefix: true

@@ -356,7 +356,7 @@ def test_map_hcp_data_places_its_comlog_in_every_comlog_folder(study, monkeypatc
     assert (
         "flirt -interp nearestneighbour" in (logfolder / "comlogs" / name).read_text()
     )
-    assert "lores: generated" in runlog
+    assert "segmentation: mapped 2" in runlog
 
     images = study / "sessions" / "S01" / "images" / "segmentation" / "hcp"
     spec = images / "fsaverage_LR32k" / "32k_fs_LR.wb.spec"

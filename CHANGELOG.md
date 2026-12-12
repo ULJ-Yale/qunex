@@ -12,9 +12,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
 * Paths in batch and session files are now relative to each session's folder, meaning that studies can be easily moved around. Absolute paths in existing studies keep working.
 * `build_qx_registry` now builds only the core command registry; extensions are built with `build_qx_extensions` (or with `--build_extensions=yes`).
 * Integrated the HCP Pipelines MMORF registration chain into QuNex as `hcp_pre_mmorf`, `hcp_mmorf` and `hcp_post_mmorf`.
+* `map_hcp_data` is now driven by a configuration file: it can also map diffusion and MMORF data, `--mappings` selects what is mapped and `--mapping_config` adds mappings of your own. A missing T1w image now fails the command.
+* List files can now state each session's group and other information: `create_list` copies them from the batch file with `--info` and adds a results folder with `--results`, and `--filter` now works on list files.
+* Added fixel-based analysis of diffusion data registered with HCP MMORF, with FSL WHIM: `fsl_whim_template`, `fsl_whim_metrics` and `fsl_whim_glm`.
 * `compute_bold_fc`, `extract_roi` and `run_qc` now fail when a call fails or its result is missing, including `.nii.gz` and list runs of `compute_bold_fc` and `eddyqcstats` without `dwi_eddy_qc`.
 * `hcp_msmall` and `hcp_dedrift_and_resample` now also resample `MRcorrThickness` by default.
 * Fixed some smaller bugs in `map_nii2bids` where `IntendedFor` was not populated and not all fieldmaps were converted.
+* Fixed four-factor designs in `create_ws_palm_design`, and `dwi_xtract` taking `--xtract_mni=no` and `--nogpu=no` as yes.
 * `import_hcp` now onboards field maps kept in an acquisition's `OTHER_FILES` folder, such as the Spin-Echo pair of HCP Lifespan diffusion data.
 * `dwi_probtrackx_dense_gpu` now works with Connectome Workbench 2.2, which the container ships.
 * Longitudinal `hcp_fmri_volume` and `hcp_diffusion` no longer need anything from the sessions' `unprocessed` folders; they check for the cross-sectional outputs they reuse instead.
