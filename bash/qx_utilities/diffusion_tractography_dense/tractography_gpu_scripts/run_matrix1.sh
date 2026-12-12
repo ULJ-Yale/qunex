@@ -18,7 +18,7 @@
 #
 # ## Description
 #
-# This script, run_matrix1ents gpu-based probtracX
+# This script, run_matrix1.sh, implements gpu-based probtracX
 #
 # ## Prerequisite Installed Software
 #
@@ -42,7 +42,7 @@ TemplateFolder=$QUNEXLIBRARYETC/diffusion_tractography_dense/templates
 # -- Check inputs
 if [ "$2" == "" ];then
     echo ""
-    echo "usage: $0 <SessionsFolder> <Session> <Number_of_Samples> <Scheduler>"
+    echo "usage: $0 <SessionsFolder> <Session> <Number_of_Samples> [<distance_correction> <store_streamlines_length> <nogpu> <diffusion_folder> <postprocess>]"
     echo ""
     exit 1
 fi
@@ -73,6 +73,10 @@ nogpu=$6
 
 # -- diffusion folder
 DiffusionFolder=$7
+
+# -- post-processing, 'no' stops once the matrix is tracked: the
+#    post-processing runs on the CPU and can be left for a later run
+PostProcess=${8:-yes}
 
 # Out name
 OutFileName="Conn1.dconn.nii"
@@ -165,6 +169,7 @@ o=" $o --omatrix1"
 # ----------------------------------------------------------
 
 # -- Clean prior results, specify commands and make executable
+rm -f $ResultsFolder/Mat1_tracking.done
 rm -f $ResultsFolder/commands_Mat1.sh &> /dev/null
 rm -rf $ResultsFolder/Mat1_logs
 mkdir -p $ResultsFolder/Mat1_logs
@@ -203,6 +208,17 @@ if [[ ! -f ${ResultsFolder}/fdt_matrix1.dot ]]; then
     echo "ERROR: ${ResultsFolder}/fdt_matrix1.dot, skipping post-processing."
     echo ""
     exit 1
+fi
+
+# -- mark the matrix as tracked, so that a later run can post-process it
+#    without tracking again
+touch $ResultsFolder/Mat1_tracking.done
+
+if [[ ${PostProcess} == "no" ]]; then
+    echo ""
+    echo "-- Matrix 1 Probtrackx tracking completed, post-processing is left for a later run."
+    echo ""
+    exit 0
 fi
 
 # ----------------------------------------------------------

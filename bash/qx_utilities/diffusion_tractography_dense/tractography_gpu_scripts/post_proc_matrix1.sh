@@ -20,6 +20,11 @@ OutFileName=$4
 
 ResultsFolder="$SessionsFolder"/"$Session"/hcp/"$Session"/MNINonLinear/Results/Tractography
 
+# -- stop at the first step that fails: the tracked matrix is compressed only
+#    once it has been converted, so that a failed run can be post-processed
+#    again without tracking again
+set -e
+
 ${Caret7_command} -probtrackx-dot-convert ${ResultsFolder}/fdt_matrix1.dot CIFTI ${ResultsFolder}/Mat1.dconn.nii -row-cifti ${TemplateFolder}/91282_Greyordinates.dscalar.nii COLUMN -col-cifti ${TemplateFolder}/91282_Greyordinates.dscalar.nii COLUMN
 ${Caret7_command} -cifti-transpose ${ResultsFolder}/Mat1.dconn.nii ${ResultsFolder}/Mat1_transp.dconn.nii
 ${Caret7_command} -cifti-average ${ResultsFolder}/${OutFileName} -cifti ${ResultsFolder}/Mat1.dconn.nii -cifti ${ResultsFolder}/Mat1_transp.dconn.nii
@@ -27,7 +32,10 @@ ${Caret7_command} -cifti-average ${ResultsFolder}/${OutFileName} -cifti ${Result
 # create RowSum of dconn to check gyral bias
 OutFileTemp=`echo ${OutFileName//".dconn.nii"/""}`
 ${Caret7_command} -cifti-reduce ${ResultsFolder}/${OutFileName} SUM ${ResultsFolder}/${OutFileTemp}_sum.dscalar.nii
-mv $ResultsFolder/waytotal $ResultsFolder/${OutFileTemp}_waytotal
+# -- a run that post-processes the matrix again finds waytotal moved already
+if [ -f $ResultsFolder/waytotal ]; then
+    mv $ResultsFolder/waytotal $ResultsFolder/${OutFileTemp}_waytotal
+fi
 
 waytotal=`cat $ResultsFolder/${OutFileTemp}_waytotal`
 waytotal="$(echo -e "${waytotal}" | sed -e 's/[[:space:]]*$//')"

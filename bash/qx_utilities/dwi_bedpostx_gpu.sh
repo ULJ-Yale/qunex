@@ -77,6 +77,12 @@ Parameters:
         Replace the default Gaussian noise assumption with rician noise
         ('yes'/'no').
 
+    --nonlinear (flag, default 'no'):
+        If set, the fit is initialised with unconstrained nonlinear fitting
+        (``--nonlinear``) instead of bedpostx's default constrained one
+        (``--cnonlinear``). Try it when model 1 leaves non-finite fibre
+        fractions in some voxels.
+
     --gradnonlin (str, default detailed below):
         Consider gradient nonlinearities ('yes'/'no'). By default set
         automatically. Set to 'yes' if the file grad_dev.nii.gz is present, set
@@ -199,12 +205,15 @@ get_options() {
     studyfolder=`opts_getopt "--studyfolder" $@`
     sessionsfolder=`opts_getopt "--sessionsfolder" $@`
     nogpu=`opts_getopt "--nogpu" $@`
-    # --nogpu is a flag, and given without a value it asks for the cpu
+    nonlinear=`opts_getopt "--nonlinear" $@`
+    # --nogpu and --nonlinear are flags, and given without a value they are set
     for fn in "$@"; do
         if [ "$fn" == "--nogpu" ]; then nogpu="yes"; fi
+        if [ "$fn" == "--nonlinear" ]; then nonlinear="yes"; fi
     done
     # --nogpu='true' asks for the cpu as well
     if [ "${nogpu,,}" == "true" ] || [ "${nogpu,,}" == "yes" ]; then nogpu="yes"; fi
+    if [ "${nonlinear,,}" == "true" ] || [ "${nonlinear,,}" == "yes" ]; then nonlinear="yes"; else nonlinear="no"; fi
     diffusion_folder=`opts_getopt "--diffusion_folder" $@`
 
     # the sessions are in the sessions folder of the study, unless
@@ -241,6 +250,7 @@ get_options() {
     echo "     Sample every: ${sample}"
     echo "     Model type: ${model}"
     echo "     Rician flag: ${rician}"
+    echo "     Nonlinear initialisation: ${nonlinear}"
     echo "     Overwrite prior run: ${overwrite}"
     echo "     No GPU: ${nogpu}"
 
@@ -252,28 +262,31 @@ get_options() {
 
 
 checkCompletion() {
-    # Set file depending on model specification
-    if [ "$model" == 2 ]; then
-        check_file="mean_d_stdsamples.nii.gz"
-    fi
-    if [ "$model" == 3 ]; then
-        check_file="mean_Rsamples.nii.gz"
-    fi
+    local check_file filecount actualfilesize
+    local minimumfilesize=2000000
+    RunCompleted="no"
+
+    # -- Set file depending on model specification: models 2 and 3 write a
+    #    parameter of their own, model 1 none, so it is checked by the sum of
+    #    the fibre fractions, which bedpostx writes last for every model
+    case "$model" in
+        2) check_file="mean_d_stdsamples.nii.gz" ;;
+        3) check_file="mean_Rsamples.nii.gz" ;;
+        *) check_file="mean_fsumsamples.nii.gz" ;;
+    esac
 
     # -- Check if the file exists
     if [ -f "${bedpostx_folder}/${check_file}" ]; then
-        # -- Set file sizes to check for completion
-        minimumfilesize=2000000
-        actualfilesize=`wc -c < ${bedpostx_folder}/merged_f1samples.nii.gz` > /dev/null 2>&1
+        actualfilesize=`wc -c < ${bedpostx_folder}/merged_f1samples.nii.gz 2> /dev/null`
         filecount=`ls ${bedpostx_folder}/merged_*nii.gz | wc | awk {'print $1'}`
     fi
 
     # -- Then check if run is complete based on file count: th, ph and f per fiber
-    if [ "$filecount" == "$(( fibers * 3 ))" ]; then > /dev/null 2>&1
+    if [ "$filecount" == "$(( fibers * 3 ))" ]; then
         echo ""
         echo " ---> $filecount merged samples for $session found."
         # -- Then check if run is complete based on file size
-        if [ $(echo "$actualfilesize" | bc) -ge $(echo "$minimumfilesize" | bc) ]; then > /dev/null 2>&1
+        if [ "${actualfilesize:-0}" -ge "$minimumfilesize" ]; then
             echo ""
             echo "---> bedpostx outputs found and completed for $session"
             echo "    Check prior output logs here: $bedpostx_folder/logs"
@@ -341,6 +354,13 @@ main() {
         rician_flag=" --rician"
     fi
 
+    # -- Set nonlinear flag, bedpostx hands it on to xfibres
+    if [ "$nonlinear" == "yes" ]; then
+        nonlinear_flag=" --nonlinear"
+    else
+        nonlinear_flag=""
+    fi
+
     # -- Gradnon lin
     # -- Set automatically by default
     if [ -z "$gradnonlin" ]; then
@@ -372,10 +392,10 @@ main() {
         bedpostx_bin=${FSLBINDIR}/bedpostx_gpu
     fi
 
-    echo "    ${bedpostx_bin} ${diffusion_folder} -n ${fibers} -w ${weight} -b ${burnin} -j ${jumps} -s ${sample} -model ${model}${gradnonlin_flag}${rician_flag}"
+    echo "    ${bedpostx_bin} ${diffusion_folder} -n ${fibers} -w ${weight} -b ${burnin} -j ${jumps} -s ${sample} -model ${model}${gradnonlin_flag}${rician_flag}${nonlinear_flag}"
 
     # -- Execute
-    ${bedpostx_bin} ${diffusion_folder} -n ${fibers} -w ${weight} -b ${burnin} -j ${jumps} -s ${sample} -model ${model}${gradnonlin_flag}${rician_flag}
+    ${bedpostx_bin} ${diffusion_folder} -n ${fibers} -w ${weight} -b ${burnin} -j ${jumps} -s ${sample} -model ${model}${gradnonlin_flag}${rician_flag}${nonlinear_flag}
 
     # -- Perform completion checks
     echo ""
