@@ -120,6 +120,29 @@ def test_import_bids_files_the_dataset_under_its_name(bids_study, inbox, bidsnam
 # process_bids: a fieldmap's IntendedFor
 
 
+def test_import_bids_goes_on_when_the_archive_can_not_be_made(bids_study, monkeypatch):
+    """
+    It said it was skipping the archiving and then waited for the lock of a
+    file in the folder that was not there, so the import never ended.
+    """
+    makedirs = gb.fl.makedirs
+    archive = os.path.join(bids_study["<sessions>"], "archive", "BIDS", "myds")
+    monkeypatch.setattr(
+        gb.fl,
+        "makedirs",
+        lambda e: "Permission denied" if str(e).startswith(archive) else makedirs(e),
+    )
+
+    log = ReportLog()
+    gb.import_bids(
+        studyfolder=bids_study["<study>"], inbox=bids_study["<ext>"], archive="move", _log=log
+    )
+
+    assert "Skipping archiving" in log.text
+    assert Path(bids_study["<ext>"], "dataset_description.json").exists(), "not moved"
+    assert list(Path(bids_study["<sessions>"], "01_1", "nii").glob("*.nii.gz"))
+
+
 def test_process_bids_passes_over_an_intended_for_it_does_not_hold(
     tmp_path, monkeypatch
 ):

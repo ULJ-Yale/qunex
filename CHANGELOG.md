@@ -14,6 +14,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 * Integrated the HCP Pipelines MMORF registration chain into QuNex as `hcp_pre_mmorf`, `hcp_mmorf` and `hcp_post_mmorf`.
 * `map_hcp_data` is now driven by a configuration file: it can also map diffusion and MMORF data, `--mappings` selects what is mapped and `--mapping_config` adds mappings of your own. A missing T1w image now fails the command.
 * List files can now state each session's group and other information: `create_list` copies them from the batch file with `--info` and adds a results folder with `--results`, and `--filter` now works on list files.
+* Added `add_batch_labels`, which adds labels such as the group to the sessions in a batch file: the same labels to the sessions selected with `--sessions` and `--filter`, or the labels of each session from a table.
 * Added fixel-based analysis of diffusion data registered with HCP MMORF, with FSL WHIM: `fsl_whim_template`, `fsl_whim_metrics` and `fsl_whim_glm`.
 * `compute_bold_fc`, `extract_roi` and `run_qc` now fail when a call fails or its result is missing, including `.nii.gz` and list runs of `compute_bold_fc` and `eddyqcstats` without `dwi_eddy_qc`.
 * `hcp_msmall` and `hcp_dedrift_and_resample` now also resample `MRcorrThickness` by default.
@@ -25,6 +26,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 * Longitudinal HCP commands are now judged by the pipeline's exit code instead of a test file, which marked successful runs as failed.
 * Fixed some bugs in the DWI pipeline.
 * `dwi_probtrackx_dense_gpu` can now run the GPU tracking and the CPU post-processing as separate jobs (`--postprocess`), and redoes a failed post-processing without tracking again.
+* Commands now report a folder in which they can not lock a file instead of waiting forever, and `import_bids` skips archiving to a folder it can not create.
 * Fixed several smaller bugs and made many optimizations that should make QuNex more stable and faster.
 
 ## 1.5.4

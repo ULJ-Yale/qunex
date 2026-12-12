@@ -43,9 +43,10 @@ def lock(filename, delay=0.5, identifier="Python process"):
             # store lock file
             locks.append(lock_file)
             break
-        except Exception as e:
+        except FileExistsError as e:
+            # held by another process; any other error, such as a folder that
+            # can not be written, would never go away and is raised
             print(e)
-            pass
 
         # try again soon
         time.sleep(delay + random.random() * delay)

@@ -968,10 +968,10 @@ def import_bids(
                     log.warning(
                         f"Could not create archive folder {archive_target_folder}. Skipping archiving. Please check permissions!"
                     )
-                    archive_target_folder = None
+                    continue
 
-                fl.lock(archive_target)
                 try:
+                    fl.lock(archive_target)
                     if archive == "move":
                         shutil.move(archive_item, archive_target_folder)
                     else:

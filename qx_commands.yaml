@@ -1,8 +1,54 @@
 version: 1
-generated_at: '2026-12-12T10:40:39.020700+00:00'
+generated_at: '2026-12-12T11:12:59.188978+00:00'
 source:
     id: core
 commands:
+-   name: add_batch_labels
+    aliases: []
+    path: qx_utilities.general.batch_labels.add_batch_labels
+    language: python
+    call: add_batch_labels batchfile=<path to batch file> [labels=<key>:<value>,<key>:<value>] [labelfile=<path to table>]
+        [sessions=None] [filter=None] [overwrite=no] [test]
+    description: Add labels, such as the group, to the sessions in a batch file.
+    type: utility
+    args:
+    -   name: batchfile
+        type: str
+        default: null
+        description: The path to the batch file to add the labels to. The file is changed in place.
+    -   name: labels
+        type: str
+        default: None
+        description: A comma separated list of `<key>:<value>` pairs to add to each of the selected sessions, e.g. `group:control`
+            or `group:control,site:Yale`. Give either `labels` or `labelfile`.
+    -   name: labelfile
+        type: str
+        default: None
+        description: The path to a table with the labels of each session, to add different labels to different sessions in
+            one call. See the notes for its format.
+    -   name: sessions
+        type: str
+        default: None
+        description: A comma separated list of the sessions to label. Glob patterns (`*`, `?`, `[abc]`) may be used, e.g.
+            `"C*,T01"`. A `*.list` file may be given instead. Without `sessions` and `filter` all the sessions in the batch
+            file are labelled.
+    -   name: filter
+        type: str
+        default: None
+        description: An optional string of `<key>:<value>` pairs joined by `|` (OR) or by `&` (AND) — one operator at a time.
+            Only the sessions the filter selects are labelled. Values may be glob patterns.
+    -   name: overwrite
+        type: str
+        default: 'no'
+        description: 'What to do when a session already has a label with another value: replace the value (''yes'') or stop
+            without changing the batch file (''no'').'
+    -   name: test
+        type: flag
+        default: null
+        description: Report what would be added without changing the batch file.
+    options: []
+    returns: []
+    origin: core
 -   name: backup_files
     aliases: []
     path: qx_utilities.general.snapshots.backup_files
