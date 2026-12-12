@@ -111,6 +111,22 @@ def test_xtract_hands_on_its_tract_list_with_the_flag_xtract_reads(xtract_sessio
     assert "ERROR" not in log.text
 
 
+@pytest.mark.parametrize("value, on", [(None, False), ("no", False), ("yes", True), (True, True)])
+def test_xtract_reads_the_value_of_its_flags(xtract_session, monkeypatch, value, on):
+    """`--xtract_mni=no` and `--nogpu=no` were taken as yes."""
+    monkeypatch.setenv("FSLDIR", "/fsl")
+    sinfo, options = xtract_session
+    if value is not None:
+        options.update(xtract_mni=value, nogpu=value)
+
+    log = dwi_xtract(sinfo, options)
+
+    space = "MNINonLinear" if on else "T1w"
+    assert os.path.join(space, "Results", "Tractography", "xtract") in log.text
+    assert (" -native" in log.text) == (not on)
+    assert (" -gpu" in log.text) == (not on)
+
+
 def test_xtract_says_that_fsldir_is_not_set(xtract_session, monkeypatch):
     """It was a KeyError, reported with a traceback as an unknown error."""
     monkeypatch.delenv("FSLDIR", raising=False)

@@ -18,16 +18,17 @@ import glob
 import os
 import os.path
 import pprint
-import time
-import traceback
+import re
 from datetime import datetime
 
 import nibabel as nib
 
 import qx_utilities.general.core as gc
+import qx_utilities.general.exceptions as ge
 import qx_utilities.processing.core as pc
 import qx_utilities.general.log as gl
 from qx_utilities.general.log import ReportLog
+from qx_utilities.hcp import hcp_mapping as hm
 from qx_utilities.hcp.hcp_utils import session_report_header
 
 
@@ -104,6 +105,221 @@ def _write_movement_data(source, target):
                 print(mline.replace(" -", "-"), file=mfile)
 
 
+def _write_spec(source, target):
+    """Write a Workbench spec file without the session prefix of the files it names."""
+    prefix = os.path.basename(source).split(".")[0]
+    with open(source, "r") as f:
+        text = f.read()
+    with open(target, "w") as f:
+        print(text.replace(prefix + ".", ""), file=f)
+
+
+def _resample_to_bold(run, entry, source, target, values):
+    """Resample a segmentation to the voxel size of the session's BOLDs with flirt."""
+    reference = os.path.join(run.hcp, hm.fill(entry.reference, values))
+    if not os.path.exists(reference):
+        run.log.error(f"{target} could not be generated, missing the reference {reference}!")
+        return False
+
+    options = run.options
+    _remove(run.log, options, target)
+    resolution = _bold_resolution(
+        os.path.join(run.hcp, "MNINonLinear", "Results" + options["hcp_bold_variant"]),
+        options["hcp_bold_res"],
+        run.log,
+    )
+    command = f"flirt -interp nearestneighbour -ref {reference} -in {source} -out {target} -applyisoxfm {resolution}"
+    description = f" ... resampling {os.path.basename(source)} to bold space ({os.path.basename(target)})"
+    if options["run"] != "run":
+        run.log.raw(f"\n\n{description}")
+        run.log.detail(f"test, not run: {command}", depth=1)
+        return True
+
+    tag = options["logtag"] + "_" if options["logtag"] else ""
+    _, _, failed = pc.run_external_for_file(
+        target,
+        command,
+        description,
+        overwrite=run.overwrite,
+        remove=options["log"] == "remove",
+        logfolder=options["comlogs"],
+        logtags=f"{tag}{options['command_ran']}-flirt_{values['session']}",
+        shell=True,
+        _log=run.log,
+    )
+    return not failed
+
+
+class _Run:
+    """What mapping the files of one session needs to know."""
+
+    def __init__(self, log, options, overwrite, hcp, images):
+        self.log = log
+        self.options = options
+        self.overwrite = overwrite
+        self.hcp = hcp
+        self.images = images
+        self.real = options["run"] == "run"
+
+
+def _map_file(run, entry, source, target, values):
+    """Map one file. Returns `present`, `mapped` or `failed`."""
+    if os.path.exists(target) and not run.overwrite:
+        return "present"
+    try:
+        return "mapped" if _do_action(run, entry, source, target, values) else "failed"
+    except pc.ExternalFailed as errormessage:
+        run.log.raw(str(errormessage))
+    except Exception:
+        # one file that can not be mapped is not to stop the others
+        run.log.unknown_error()
+    return "failed"
+
+
+def _do_action(run, entry, source, target, values):
+    """Do with a file what its entry says, or -- under ``--test`` -- say so."""
+    name = os.path.relpath(target, run.images)
+    if run.real:
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+
+    if entry.action == "resample_to_bold":
+        return _resample_to_bold(run, entry, source, target, values)
+
+    if entry.action == "movement":
+        write = _write_movement_data
+    elif entry.strip_prefix and ".spec" in os.path.basename(target):
+        write = _write_spec
+    else:
+        return _link_or_copy(run.log, run.options, source, target, True, name)
+
+    if run.real:
+        # a target that is a hard link holds the source as well: written
+        # through, it would change the HCP file
+        if os.path.lexists(target):
+            os.remove(target)
+        write(source, target)
+        run.log.detail(f"{name} prepared")
+    else:
+        run.log.detail(f"test, not written: {source} -> {target}")
+    return True
+
+
+def _map_files(run, mapping, values, skip_absent=False, optional=()):
+    """
+    Map the files of one mapping, for one BOLD when it is mapped per BOLD.
+
+    `optional` names the actions whose missing source is not an error here.
+    Returns the number of files by outcome, or None when there was nothing to
+    map and `skip_absent` says that this is fine.
+    """
+    found = [(e, *hm.find_sources(e, run.hcp, values)) for e in mapping.files]
+    if not any(sources for _, sources, _ in found):
+        missing = os.path.join(run.hcp, hm.fill(mapping.files[0].sources[0], values))
+        if skip_absent:
+            run.log.detail(f"skipped, the session has no data for it [{missing}]")
+            return None
+        if any(e.required for e in mapping.files):
+            run.log.error(f"none of the files to map exist, e.g. {missing}!", depth=1)
+            return {"present": 0, "mapped": 0, "failed": 1}
+
+    counts = {"present": 0, "mapped": 0, "failed": 0}
+    for entry, sources, fallback in found:
+        if not sources:
+            wanted = " or ".join(
+                os.path.join(run.hcp, hm.fill(e, values)) for e in entry.sources
+            )
+            if entry.required and entry.action not in optional:
+                run.log.error(f"source file does not exist [{wanted}]!", depth=1)
+                counts["failed"] += 1
+            else:
+                run.log.detail(f"not mapped, there is no {wanted}")
+            continue
+        if fallback:
+            run.log.warning(
+                f"using {os.path.basename(sources[0])}, as there is no "
+                + os.path.basename(hm.fill(entry.sources[0], values)),
+                depth=1,
+            )
+        for source in sources:
+            target = hm.target_path(entry, source, run.images, values)
+            counts[_map_file(run, entry, source, target, values)] += 1
+
+    if counts["present"]:
+        run.log.detail(f"{counts['present']} already mapped")
+    return counts
+
+
+def _describe(run, counts):
+    """The outcome of a mapping in words, e.g. ``mapped 3, present 1``."""
+    names = dict(mapped="mapped" if run.real else "would be mapped")
+    stated = [f"{names.get(k, k)} {n}" for k, n in counts.items() if n]
+    return ", ".join(stated) or "nothing to map"
+
+
+def _bolds_to_map(sinfo, options, log):
+    """
+    The BOLDs to map, as (name in QuNex, name in the HCP folder, additional),
+    and the number of those that --bolds left out.
+    """
+    bolds, _, skipped = pc.use_or_skip_bold(sinfo, options, _log=log)
+    userdefined = options["hcp_filename"] == "userdefined"
+    selected = []
+    for bold in bolds:
+        if "filename" in bold and userdefined:
+            hcp_name = bold["filename"]
+        elif "bold" in bold:
+            hcp_name = bold["bold"]
+        else:
+            hcp_name = f"{options['hcp_bold_prefix']}{bold['bold_number']}"
+        number = re.search(r"\d+$", bold["name"]).group()
+        selected.append((options["boldname"] + number, hcp_name, False))
+
+    for name in (options["additional_bolds"] or "").split(","):
+        if name.strip():
+            selected.append((name.strip(), name.strip(), True))
+    return selected, skipped
+
+
+def _map_bolds(run, mapping, sinfo, values, skip_absent):
+    """Map a mapping that is done once per BOLD. Returns its summary and failures."""
+    bolds, skipped = _bolds_to_map(sinfo, run.options, run.log)
+    done, failed = 0, 0
+    for name, hcp_name, additional in bolds:
+        run.log.step(f"{name} [{hcp_name}]")
+        counts = _map_files(
+            run,
+            mapping,
+            dict(values, bold=name, hcp_bold=hcp_name),
+            skip_absent,
+            # what is added by name, as a concatenated BOLD, has no movement file
+            optional=("movement",) if additional else (),
+        )
+        if counts is None:
+            continue
+        if counts["failed"]:
+            failed += 1
+        else:
+            done += 1
+    return f"bolds ok {done}, failed {failed}, skipped {skipped}", failed
+
+
+def _map_session(run, mappings, sinfo, values, skip_absent):
+    """Map all the selected mappings. Returns the summary and the failures."""
+    summary = []
+    failed = 0
+    for mapping in mappings:
+        run.log.raw(f"\n\nMapping {mapping.name}: ...")
+        if mapping.per_bold:
+            report, errors = _map_bolds(run, mapping, sinfo, values, skip_absent)
+        else:
+            counts = _map_files(run, mapping, values, skip_absent)
+            errors = counts["failed"] if counts else 0
+            report = "no data" if counts is None else _describe(run, counts)
+        failed += errors
+        summary.append(f"{mapping.name}: {report}")
+    return "; ".join(summary), failed
+
+
 def map_hcp_data(sinfo, options, overwrite=False, thread=0):
     """
     ``map_hcp_data [studyfolder=<path to study folder>] [sessionsfolder=<studyfolder>/sessions] [... processing options]``
@@ -116,30 +332,28 @@ def map_hcp_data(sinfo, options, overwrite=False, thread=0):
 
     Description:
         This function maps the results of the HCP preprocessing into the QuNex
-        folder structure. The following files are mapped:
+        folder structure. What is mapped is described in a configuration file,
+        as a number of named mappings. These are the ones QuNex ships.
 
-        * T1w.nii.gz
-            └-> images/structural/T1w.nii.gz
+        Mapped by default:
 
-        * aparc+aseg.nii.gz
-            └-> images/segmentation/freesurfer/mri/aparc+aseg_t1.nii.gz
+        - 'structural'   ... the T1w image
+        - 'segmentation' ... the aparc+aseg segmentation, also resampled to the
+          resolution of the BOLD images
+        - 'surface'      ... the 32k surface files (fsaverage_LR32k)
+        - 'functional'   ... the volume and CIFTI BOLD images and their movement
+          data.
 
-            └-> images/segmentation/freesurfer/mri/aparc+aseg_bold.nii.gz
-            (2mm iso downsampled version)
+        Mapped when --mappings names them:
 
-        * fsaverage_LR32k/*
-            └-> images/segmentation/hcp/fsaverage_LR32k
+        - 'diffusion'        ... the preprocessed diffusion data
+        - 'mmorf_xfms'       ... the warps between the T1w (acpc_dc) and the
+          MMORF space
+        - 'mmorf_structural' ... the T1w and T2w images in MMORF space
+        - 'mmorf_diffusion'  ... the tensor images in MMORF space
+        - 'mmorf_surface'    ... the 32k surface files in MMORF space.
 
-        * BOLD_[N][hcp_nifti_tail].nii.gz
-            └-> images/functional/[boldname][N][qx_nifti_tail].nii.gz
-
-        * BOLD_[N][hcp_cifti_tail].dtseries.nii
-            └-> images/functional/[boldname][N][qx_cifti_tail].dtseries.nii
-
-        * Movement_Regressors.txt
-            └-> images/functional/movement/[boldname][N]_mov.dat
-
-        See Use section for details.
+        See Notes for the files each of them maps and for how to add your own.
 
     Parameters:
         --batchfile (str, default ''):
@@ -163,6 +377,20 @@ def map_hcp_data(sinfo, options, overwrite=False, thread=0):
             previous data is deleted before the run, so in the case of a failed
             command run, previous results are lost.
 
+        --mappings (str, default detailed below):
+            A comma separated list of the mappings to carry out, e.g.
+            'diffusion,mmorf_xfms', or 'all' for every mapping in the
+            configuration. If not specified, 'structural', 'segmentation',
+            'surface' and 'functional' are mapped, along with the mappings of
+            your own configuration that are marked as default. With 'all',
+            a mapping the session has no data for is skipped; a mapping that is
+            named or a default one is then reported as failed.
+
+        --mapping_config (str, default ''):
+            The path to a YAML file with mappings of your own. They are added
+            to the ones QuNex ships, and one with the name of a shipped mapping
+            replaces it. See Notes for the format.
+
         --hcp_suffix (str, default ''):
             Specifies a suffix to the session id if multiple variants are run,
             empty otherwise.
@@ -175,7 +403,7 @@ def map_hcp_data(sinfo, options, overwrite=False, thread=0):
             The tail to use for the volume files to map from the HCP file
             structure.
 
-        --hcp_cifti_tail (str, default ''):
+        --hcp_cifti_tail (str, default '_Atlas'):
             The tail to use for the surface files to map from the HCP file
             structure.
 
@@ -250,32 +478,117 @@ def map_hcp_data(sinfo, options, overwrite=False, thread=0):
         explicitly, the values specified in the `hcp_*_tail` parameters will be
         used.
 
-        Use:
-            map_hcp_data maps the results of the HCP preprocessing (in
-            MNINonLinear) to the `<sessionsfolder>/<session
-            id>/images<img_suffix>` folder structure. Specifically, it copies
-            the files and folders:
+        Mapped files:
+            The files are mapped from the session's HCP folder,
+            `<sessionsfolder>/<session id>/hcp/<session id><hcp_suffix>`, to its
+            images folder, `<sessionsfolder>/<session id>/images<img_suffix>`:
 
-            * T1w.nii.gz
-                └-> images/structural/T1w.nii.gz
+            structural::
 
-            * aparc+aseg.nii.gz
-                └-> images/segmentation/freesurfer/mri/aparc+aseg_t1.nii.gz
+                MNINonLinear/T1w.nii.gz
+                    -> structural/T1.nii.gz
 
-                └-> images/segmentation/freesurfer/mri/aparc+aseg_bold.nii.gz
-                (2mm iso downsampled version)
+            segmentation::
 
-            * fsaverage_LR32k/*
-                └-> images/segmentation/hcp/fsaverage_LR32k
+                MNINonLinear/aparc+aseg.nii.gz
+                    -> segmentation/freesurfer/mri/aparc+aseg_t1.nii.gz
+                    -> segmentation/freesurfer/mri/aparc+aseg_bold.nii.gz
+                       (resampled to the resolution of the BOLD images)
 
-            * BOLD_[N][hcp_nifti_tail].nii.gz
-                └-> images/functional/[boldname][N][qx_nifti_tail].nii.gz
+            surface::
 
-            * BOLD_[N][hcp_cifti_tail].dtseries.nii
-                └-> images/functional/[boldname][N][qx_cifti_tail].dtseries.nii
+                MNINonLinear/fsaverage_LR32k/<session id>.*
+                    -> segmentation/hcp/fsaverage_LR32k/*
 
-            * Movement_Regressors.txt
-                └-> images/functional/movement/[boldname][N]_mov.dat
+            functional, for each BOLD::
+
+                MNINonLinear/Results/BOLD_[N]/BOLD_[N][hcp_nifti_tail].nii.gz
+                    -> functional/[boldname][N][qx_nifti_tail].nii.gz
+                MNINonLinear/Results/BOLD_[N]/BOLD_[N][hcp_cifti_tail].dtseries.nii
+                    -> functional/[boldname][N][qx_cifti_tail].dtseries.nii
+                MNINonLinear/Results/BOLD_[N]/Movement_Regressors.txt
+                    -> functional/movement/[boldname][N]_mov.dat
+
+            diffusion::
+
+                T1w/Diffusion/{data.nii.gz,bvals,bvecs,nodif_brain_mask.nii.gz}
+                    -> diffusion/
+                T1w/Diffusion/grad_dev.nii.gz, if it exists
+                    -> diffusion/
+
+            mmorf_xfms::
+
+                MMORFNonLinear/xfms/acpc_dc2standard.nii.gz
+                    -> mmorf/xfms/acpc_dc2mmorf.nii.gz
+                MMORFNonLinear/xfms/standard2acpc_dc.nii.gz
+                    -> mmorf/xfms/mmorf2acpc_dc.nii.gz
+
+            mmorf_structural::
+
+                MMORFNonLinear/T1w[_restore[_brain]].nii.gz
+                    -> mmorf/structural/T1[_restore[_brain]].nii.gz
+                MMORFNonLinear/T2w[_restore[_brain]].nii.gz
+                    -> mmorf/structural/T2[_restore[_brain]].nii.gz
+
+            mmorf_diffusion::
+
+                MMORFNonLinear/Diffusion/data_*.nii.gz
+                    -> mmorf/diffusion/
+
+            mmorf_surface::
+
+                MMORFNonLinear/fsaverage_LR32k/<session id>.*
+                    -> mmorf/segmentation/hcp/fsaverage_LR32k/*
+
+        Mapping configuration:
+            The shipped configuration is
+            `python/qx_utilities/templates/map_hcp_data.yaml`, which can serve
+            as an example. A file given as --mapping_config has the same
+            format::
+
+                mappings:
+                  mni_xfms:
+                    files:
+                      - source: MNINonLinear/xfms/acpc_dc2standard.nii.gz
+                        target: xfms/acpc_dc2standard.nii.gz
+                  cleaned_rest:
+                    per: bold
+                    files:
+                      - source: MNINonLinear/Results/{hcp_bold}/{hcp_bold}_clean.nii.gz
+                        target: functional/{bold}_clean.nii.gz
+                        required: false
+
+            A mapping has these keys:
+
+            - 'files'   ... the list of files to map
+            - 'default' ... true to map it when --mappings is not given
+            - 'per'     ... 'bold' to map its files once for each BOLD.
+
+            A file has these keys:
+
+            - 'source'       ... the file in the session's HCP folder. It can be
+              a pattern, e.g. `T1w/Diffusion/*.nii.gz`, or a list, of which the
+              first one that exists is used
+            - 'target'       ... where in the images folder to map it. When it
+              ends with a `/`, it is a folder and the file keeps its name, which
+              is how a pattern has to be mapped
+            - 'required'     ... false if it is fine for the file to be missing
+            - 'strip_prefix' ... true to remove the part of the file name up to
+              the first dot, which in HCP surface files is the session id. It
+              is removed within `.spec` files as well
+            - 'action'       ... 'link' (the default), 'resample_to_bold', which
+              resamples a segmentation to the resolution of the BOLD images and
+              needs a 'reference' image, or 'movement', which converts HCP
+              movement regressors to the QuNex format.
+
+            Paths can hold {session}, {hcp_suffix}, {hcp_bold_variant},
+            {bold_variant}, {hcp_nifti_tail}, {hcp_cifti_tail},
+            {qx_nifti_tail}, {qx_cifti_tail} and {hcp_movement_tail}, which is
+            the hcp_nifti_tail without `_Atlas`. With `per: bold`, {hcp_bold} is
+            the name of the BOLD in the HCP folder and {bold} its name in QuNex.
+
+            The configuration is checked before any file is mapped, and all the
+            problems found in it are reported together.
 
     Examples:
 
@@ -297,6 +610,21 @@ def map_hcp_data(sinfo, options, overwrite=False, thread=0):
                 --hcp_cifti_tail=_Atlas \\
                 --additional_bolds=fMRI_CONCAT_ALL
 
+        Map the diffusion data and the MMORF warps only::
+
+            qunex map_hcp_data \\
+                --studyfolder="<path_to_study_folder>" \\
+                --batchfile="<path_to_study_folder>/processing/batch.txt" \\
+                --mappings="diffusion,mmorf_xfms"
+
+        Add mappings of your own and carry out one of them::
+
+            qunex map_hcp_data \\
+                --studyfolder="<path_to_study_folder>" \\
+                --batchfile="<path_to_study_folder>/processing/batch.txt" \\
+                --mapping_config="processing/my_mappings.yaml" \\
+                --mappings="mni_xfms"
+
         Run using absolute paths with scheduler::
 
             qunex map_hcp_data \\
@@ -311,374 +639,50 @@ def map_hcp_data(sinfo, options, overwrite=False, thread=0):
     log = ReportLog()
     log.raw(session_report_header(sinfo))
     log.info("Mapping HCP data ... \n")
-    log.info(f"   The command will map the results of the HCP preprocessing from session's hcp\n   to session's images folder. It will map the T1 structural image, aparc+aseg \n   segmentation in both high resolution as well as one downsampled to the \n   resolution of BOLD images. It will map the 32k surface mapping data, BOLD \n   data in volume and cifti representation, and movement correction parameters. \n\n   Please note: when mapping the BOLD data, two parameters are key: \n\n   --bolds parameter defines which BOLD files are mapped based on their\n     specification in batch.txt file. Please see documentation for formatting. \n        If the parameter is not specified the default value is 'all' and all BOLD\n        files will be mapped. \n\n   --hcp_nifti_tail and --hcp_cifti_tail specify which kind of the nifti and cifti files will be copied over. \n     The tail is added after the boldname[N] start. If the parameters are not specified \n     explicitly the default is ''.\n\n   Based on settings:\n\n    * {', '.join(options['bolds'].split('|'))} BOLD files will be copied\n    * '{options['hcp_nifti_tail']}' nifti tail will be used\n    * '{options['hcp_cifti_tail']}' cifti tail will be used.")
-    if any([options["hcp_suffix"], options["img_suffix"]]):
-        log.info(f"   Based on --hcp_suffix and --img_suffix parameters, the files will be mapped from hcp/{sinfo['id']}{options['hcp_suffix']}/MNINonLinear to 'images{options['img_suffix']}' folder!")
-    if any([options["hcp_bold_variant"], options["bold_variant"]]):
-        log.info(f"   Based on --hcp_bold_variant and --bold_variant parameters, the files will be mapped from MNINonLinear/Results{options['hcp_bold_variant']} to 'images{options['img_suffix']}/functional{options['bold_variant']} folder!")
-    log.raw("\n\n........................................................")
+    failure = f"Mapping {sinfo['id']} failed, check your input parameters and study folder structure!"
 
     # the run's comlogs folder and the --comlog_folders destinations, resolved
-    # into the list the comlog of the resampling below is written to
+    # into the list the comlog of the resampling is written to
     pc.do_options_check(options, sinfo, "map_hcp_data")
 
-    # sanity checks
+    try:
+        mappings, everything = hm.select_mappings(
+            hm.load_mappings(options["mapping_config"]), options["mappings"]
+        )
+    except ge.CommandFailed as e:
+        log.command_failed(e)
+        return log.result(failure, 1, sinfo["id"])
+
     session_path = os.path.join(options["sessionsfolder"], sinfo["id"])
     if not os.path.exists(session_path):
         log.error(f"session {sinfo['id']} does not exists at {session_path}!")
-        rstatus = f"Mapping {sinfo['id']} failed, check your input parameters and study folder structure!"
-        failed = 1
-        return log.result(rstatus, failed, sinfo["id"])
+        return log.result(failure, 1, sinfo["id"])
 
-    # --- file/dir structure
-    f = pc.get_file_names(sinfo, options, _log=log)
     d = pc.get_session_folders(sinfo, options)
-
     if "hcp" not in d:
         log.error(f"something went wrong, mapping was unable to get the HCP folder for session {sinfo['id']}!")
-        rstatus = f"Mapping {sinfo['id']} failed, check your input parameters and data!"
-        failed = 1
-
         log.raw("\n\nsession information:\n")
         log.raw(pprint.pformat(sinfo))
-
         log.raw("\n\ndirectory structure:\n")
         log.raw(pprint.pformat(d))
-
-        return log.result(rstatus, failed, sinfo["id"])
-
+        return log.result(
+            f"Mapping {sinfo['id']} failed, check your input parameters and data!", 1, sinfo["id"]
+        )
     if not os.path.exists(d["hcp"]):
         log.error(f"HCP folder for session {sinfo['id']} does not exists at {d['hcp']}!")
-        rstatus = f"Mapping {sinfo['id']} failed, check your input parameters and study folder structure!"
-        failed = 1
-        return log.result(rstatus, failed, sinfo["id"])
+        return log.result(failure, 1, sinfo["id"])
 
-    #    MNINonLinear/Results/<boldname>/<boldname>.nii.gz -- volume
-    #    MNINonLinear/Results/<boldname>/<boldname>_Atlas.dtseries.nii -- cifti
-    #    MNINonLinear/Results/<boldname>/Movement_Regressors.txt -- movement
-    #    MNINonLinear/T1w.nii.gz -- atlas T1 hires
-    #    MNINonLinear/aparc+aseg.nii.gz -- FS hires segmentation
+    log.info(f"Source folder: {d['hcp']}")
+    log.info(f"Target folder: {d['s_images']}")
+    log.info(f"Mappings: {', '.join(e.name for e in mappings)}")
+    if options["mapping_config"]:
+        log.info(f"Mapping configuration: {options['mapping_config']}")
 
-    # ------------------------------------------------------------------------------------------------------------
-    #                                                                                      map T1 and segmentation
-    report = {}
-    failed = 0
+    run = _Run(log, options, overwrite, d["hcp"], d["s_images"])
+    values = hm.session_values(sinfo["id"], options)
+    summary, failed = _map_session(run, mappings, sinfo, values, everything)
 
-    if "hcp" not in d or "s_images" not in d:
-        log.error(f"found issues with session {sinfo['id']}\n...................................\n{traceback.format_exc()}...................................\n")
-        failed += 1
-        rstatus = f"Mapping {sinfo['id']} failed, check your batch file and session processing!"
-    else:
-        log.raw("\n\nSource folder: " + d["hcp"])
-        log.info("Target folder: " + d["s_images"])
-
-        log.raw("\n\nStructural data: ...")
-        status = True
-        testrun = options["run"] != "run"
-        copied = "would be copied" if testrun else "copied"
-        aparc_t1_source = os.path.join(d["hcp"], "MNINonLinear", "aparc+aseg.nii.gz")
-
-        if os.path.exists(f["t1"]) and not overwrite:
-            log.detail("T1 ready")
-            report["T1"] = "present"
-        else:
-            status = _link_or_copy(
-                log,
-                options,
-                os.path.join(d["hcp"], "MNINonLinear", "T1w.nii.gz"),
-                f["t1"],
-                status,
-                "T1")
-            report["T1"] = copied
-
-        if pc.present(f, "fs_aparc_t1", options) and not overwrite:
-            log.detail("highres aseg+aparc ready")
-            report["hires aseg+aparc"] = "present"
-        else:
-            status = _link_or_copy(
-                log,
-                options,
-                aparc_t1_source,
-                f["fs_aparc_t1"],
-                status,
-                "highres aseg+aparc")
-            report["hires aseg+aparc"] = copied
-
-        if pc.present(f, "fs_aparc_bold", options) and not overwrite:
-            log.detail("lowres aseg+aparc ready")
-            report["lores aseg+aparc"] = "present"
-        else:
-            _remove(log, options, f["fs_aparc_bold"])
-            t1_restore = os.path.join(d["hcp"], "MNINonLinear", "T1w_restore.2.nii.gz")
-            # a dry run did not map the highres segmentation, so it looks for
-            # the file the real run would have mapped it from
-            aparc_t1_ready = pc.present(f, "fs_aparc_t1", options) or (
-                testrun and os.path.exists(aparc_t1_source)
-            )
-            resample = os.path.exists(t1_restore) and aparc_t1_ready
-            bold_res = _bold_resolution(
-                os.path.join(d["hcp"], "MNINonLinear", "Results"), options["hcp_bold_res"], log
-            )
-            flirt = f"flirt -interp nearestneighbour -ref {t1_restore} -in {f['fs_aparc_t1']} -out {f['fs_aparc_bold']} -applyisoxfm {bold_res}"
-            description = (
-                " ... resampling t1 cortical segmentation (%s) to bold space (%s)"
-                % (
-                    os.path.basename(f["fs_aparc_t1"]),
-                    os.path.basename(f["fs_aparc_bold"]),
-                )
-            )
-            if resample and testrun:
-                log.raw(f"\n\n{description}")
-                log.detail(f"test, not run: {flirt}", depth=1)
-                report["lores aseg+aparc"] = "would be generated"
-            elif resample:
-                # prepare logtags
-                if options["logtag"] != "":
-                    options["logtag"] += "_"
-                logtags = options["logtag"] + "%s-flirt_%s" % (
-                    options["command_ran"],
-                    sinfo["id"],
-                )
-
-                endlog, _, failedcom = pc.run_external_for_file(
-                    f["fs_aparc_bold"],
-                    flirt,
-                    description,
-                    overwrite=overwrite,
-                    remove=options["log"] == "remove",
-                    logfolder=options["comlogs"],
-                    logtags=logtags,
-                    shell=True,
-                    _log=log,
-                )
-                if failedcom:
-                    report["lores aseg+aparc"] = "failed"
-                    failed += 1
-                else:
-                    report["lores aseg+aparc"] = "generated"
-            else:
-                log.error("could not generate downsampled aseg+aparc, files missing!", depth=1)
-                report["lores aseg+aparc"] = "failed"
-                status = False
-                failed += 1
-
-        report["surface"] = "ok"
-        if os.path.exists(os.path.join(d["hcp"], "MNINonLinear", "fsaverage_LR32k")):
-            log.detail("processing surface files")
-            sfiles = glob.glob(
-                os.path.join(d["hcp"], "MNINonLinear", "fsaverage_LR32k", "*.*")
-            )
-            npre, ncp = 0, 0
-            sid = ""
-            if len(sfiles):
-                sid = os.path.basename(sfiles[0]).split(".")[0]
-            for sfile in sfiles:
-                tfile = os.path.join(
-                    d["s_s32k"], ".".join(os.path.basename(sfile).split(".")[1:])
-                )
-                if os.path.exists(tfile) and not overwrite:
-                    npre += 1
-                else:
-                    if testrun:
-                        what = "written" if ".spec" in tfile else "copied"
-                        log.detail(f"test, not {what}: {sfile} -> {tfile}")
-                        continue
-                    if ".spec" in tfile:
-                        with open(sfile, "r") as file:
-                            s = file.read()
-                        s = s.replace(sid + ".", "")
-                        with open(tfile, "w") as tf:
-                            print(s, file=tf)
-                        log.info(f"     -> updated .spec file [{sid}]")
-                        ncp += 1
-                        continue
-                    if gc.link_or_copy(sfile, tfile):
-                        ncp += 1
-                    else:
-                        log.info(f"     -> ERROR: could not map or copy {sfile}")
-                        report["surface"] = "error"
-                        failed += 1
-            if npre:
-                log.info(f"     -> {npre} files already copied")
-            if ncp:
-                log.info(f"     -> copied {ncp} surface files")
-        else:
-            log.error(f"missing folder: {os.path.join(d['hcp'], 'MNINonLinear', 'fsaverage_LR32k')}!", depth=1)
-            status = False
-            report["surface"] = "error"
-            failed += 1
-
-        # ------------------------------------------------------------------------------------------------------------
-        #                                                                                          map functional data
-        log.raw(f"\n\nFunctional data: \n ... mapping {', '.join(options['bolds'].split('|'))} BOLD files\n ... mapping '{options['hcp_nifti_tail']}' hcp nifti tail to '{options['qx_nifti_tail']}' qx nifti tail\n ... mapping '{options['hcp_cifti_tail']}' hcp cifti tail to '{options['qx_cifti_tail']}' qx cifti tail\n")
-
-        report["boldok"] = 0
-        report["boldfail"] = 0
-        report["boldskipped"] = 0
-
-        bolds, skipped, report["boldskipped"] = pc.use_or_skip_bold(sinfo, options, _log=log)
-
-        # add additional BOLDS
-        if options["additional_bolds"] is not None:
-            log.raw(f"\n\nAdditional BOLD images to map: {options['additional_bolds']}\n")
-            additional_bolds = options["additional_bolds"].split(",")
-            boldnum = len(bolds) + 1
-            for ab in additional_bolds:
-                bolds.append({
-                    "bold": ab,
-                    "filename": ab,
-                    "bold_number": boldnum,
-                    "name": ab,
-                    "task": "additional_bold",
-                })
-                boldnum += 1
-
-        for boldinfo in bolds:
-            log.detail(boldinfo["name"])
-
-            # --- filenames
-            if boldinfo["task"] != "additional_bold":
-                f.update(pc.get_bold_file_names(sinfo, boldinfo["name"], options))
-            else:
-                d = pc.get_session_folders(sinfo, options)
-
-                f["bold_qx_vol"] = os.path.join(
-                    d["s_bold"],
-                    boldinfo["name"] + options["qx_nifti_tail"] + ".nii.gz",
-                )
-                f["bold_qx_dts"] = os.path.join(
-                    d["s_bold"],
-                    boldinfo["name"] + options["qx_cifti_tail"] + ".dtseries.nii",
-                )
-                f["bold_mov"] = os.path.join(
-                    d["s_bold_mov"], boldinfo["name"] + "_mov.dat"
-                )
-
-            status = True
-            hcp_bold_name = ""
-
-            try:
-                # -- get source bold name
-                if "filename" in boldinfo and options["hcp_filename"] == "userdefined":
-                    hcp_bold_name = boldinfo["filename"]
-                elif "bold" in boldinfo:
-                    hcp_bold_name = boldinfo["bold"]
-                else:
-                    hcp_bold_name = "%s%d" % (
-                        options["hcp_bold_prefix"],
-                        boldinfo["bold_number"],
-                    )
-
-                # -- check if present and map
-                hcp_bold_path = os.path.join(
-                    d["hcp"],
-                    "MNINonLinear",
-                    "Results" + options["hcp_bold_variant"],
-                    hcp_bold_name,
-                )
-
-                if not os.path.exists(hcp_bold_path):
-                    log.error(f"source folder does not exist [{hcp_bold_path}]!", depth=1)
-                    status = False
-
-                else:
-                    if os.path.exists(f["bold_qx_vol"]) and not overwrite:
-                        log.detail("volume image ready")
-                    elif boldinfo["task"] == "additional_bold" and not os.path.exists(
-                        hcp_bold_path
-                    ):
-                        log.warning(f"additional bold source does not exist: {f['bold_vol']}", depth=1)
-                    else:
-                        status = _link_or_copy(
-                            log,
-                            options,
-                            os.path.join(
-                                hcp_bold_path,
-                                hcp_bold_name + options["hcp_nifti_tail"] + ".nii.gz",
-                            ),
-                            f["bold_qx_vol"],
-                            status,
-                            "volume image")
-
-                    if os.path.exists(f["bold_qx_dts"]) and not overwrite:
-                        log.detail("grayordinate image ready")
-                    else:
-                        status = _link_or_copy(
-                            log,
-                            options,
-                            os.path.join(
-                                hcp_bold_path,
-                                hcp_bold_name
-                                + options["hcp_cifti_tail"]
-                                + ".dtseries.nii",
-                            ),
-                            f["bold_qx_dts"],
-                            status,
-                            "grayordinate image")
-
-                    if os.path.exists(f["bold_mov"]) and not overwrite:
-                        log.detail("movement data ready")
-                    else:
-                        movement_regressors_icafix = f"Movement_Regressors{options['hcp_nifti_tail'].replace('_Atlas', '')}.txt"
-                        movement_regressors = None
-                        if os.path.exists(
-                            os.path.join(hcp_bold_path, movement_regressors_icafix)
-                        ):
-                            movement_regressors = movement_regressors_icafix
-                        else:
-                            movement_regressors_volume = "Movement_Regressors.txt"
-                            if os.path.exists(
-                                os.path.join(hcp_bold_path, movement_regressors_volume)
-                            ):
-                                movement_regressors = movement_regressors_volume
-                                log.warning("using movement regressors from hcp_fmri_volume, hcp_icafix movement regressors not found", depth=1)
-                        if movement_regressors and testrun:
-                            log.detail(f"test, not written: {f['bold_mov']}")
-                        elif movement_regressors:
-                            _write_movement_data(
-                                os.path.join(hcp_bold_path, movement_regressors),
-                                f["bold_mov"],
-                            )
-                            log.detail("movement data prepared")
-                        elif boldinfo["task"] == "additional_bold":
-                            log.warning(f"could not prepare movement data for the additional bold, source does not exist: [{os.path.join(hcp_bold_path, movement_regressors_icafix)} or {os.path.join(hcp_bold_path, movement_regressors_volume)}]", depth=1)
-                        else:
-                            log.error(f"could not prepare movement data, source does not exist: [{os.path.join(hcp_bold_path, movement_regressors_icafix)} or {os.path.join(hcp_bold_path, movement_regressors_volume)}]", depth=1)
-                            failed += 1
-                            status = False
-
-                if status:
-                    log.step("Data ready!\n", depth=1)
-                    report["boldok"] += 1
-                else:
-                    log.error("Data missing, please check source!\n", depth=1)
-                    report["boldfail"] += 1
-                    failed += 1
-
-            except (pc.ExternalFailed, pc.NoSourceFolder) as errormessage:
-                log.raw(str(errormessage))
-                report["boldfail"] += 1
-                failed += 1
-            except Exception:
-                log.unknown_error()
-                time.sleep(3)
-                failed += 1
-
-        if len(skipped) > 0:
-            log.info(f"The following BOLD images were not mapped as they were not specified in\n'--bolds=\"{options['bolds']}\"':\n")
-            for boldinfo in skipped:
-                if "filename" in boldinfo and options["hcp_filename"] == "userdefined":
-                    log.detail(f"{boldinfo['filename']} [task: '{boldinfo['task']}']")
-                else:
-                    log.detail(f"{boldinfo['name']} [task: '{boldinfo['task']}']")
-
-        log.blank()
-        log.info(f"{gl.action('HCP data mapping completed', options['run'])} on {datetime.now().strftime('%A, %d. %B %Y %H:%M:%S')}")
-        log.rule(after=1)
-        rstatus = (
-            "T1: %(T1)s, aseg+aparc hires: %(hires aseg+aparc)s lores: %(lores aseg+aparc)s, surface: %(surface)s, bolds ok: %(boldok)d, bolds failed: %(boldfail)d, bolds skipped: %(boldskipped)d"
-            % (report)
-        )
-
-    # print r
-    return log.result(rstatus, failed, sinfo["id"])
+    log.blank()
+    log.info(f"{gl.action('HCP data mapping completed', options['run'])} on {datetime.now().strftime('%A, %d. %B %Y %H:%M:%S')}")
+    log.rule(after=1)
+    return log.result(summary, failed, sinfo["id"])

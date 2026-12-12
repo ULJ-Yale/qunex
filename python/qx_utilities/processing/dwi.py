@@ -33,6 +33,7 @@ from datetime import datetime
 
 import qx_utilities.processing.core as pc
 from qx_utilities.general.log import ReportLog
+from qx_utilities.general.parsing import flag
 
 
 def _hcp_session_folder(sinfo: dict, options: dict) -> str:
@@ -424,6 +425,9 @@ def dwi_xtract(sinfo, options, overwrite=False, thread=0):
         if "species" in options and options["species"].upper() == "MACAQUE":
             species = "MACAQUE"
 
+        # tractography in the MNI space instead of the native one
+        xtract_mni = flag(options.get("xtract_mni", ""))
+
         # set dirs
         if species == "MACAQUE":
             ptx_options = os.path.join(
@@ -438,7 +442,7 @@ def dwi_xtract(sinfo, options, overwrite=False, thread=0):
             xfms_dir = os.path.join(hcp_dir, "MNINonLinear", "xfms")
             bedpostx_dir = os.path.join(hcp_dir, "T1w", "Diffusion.bedpostX")
 
-            if "xtract_mni" in options:
+            if xtract_mni:
                 output_dir = os.path.join(
                     hcp_dir, "MNINonLinear", "Results", "Tractography", "xtract"
                 )
@@ -496,12 +500,12 @@ def dwi_xtract(sinfo, options, overwrite=False, thread=0):
         )
 
         # native?
-        if "xtract_mni" not in options:
+        if not xtract_mni:
             comm = comm + " -native"
 
         # optional parameters
         # nogpu
-        if "nogpu" not in options:
+        if not flag(options.get("nogpu", "")):
             comm = comm + " -gpu"
 
         # xtract_list

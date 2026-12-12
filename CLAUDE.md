@@ -39,6 +39,10 @@ pragmatic, focused improvements over strict rewrites.**
     (visual QC), `tica_folders.py` (the study dir and group folder of `hcp_temporal_ica`),
     `mmorf_utils.py` (the checks and the run flow of the `hcp_*mmorf` commands),
     `import_hcp.py`/`export_hcp.py`/`setup_hcp.py`. There is no `process_hcp.py`.
+    What `map_hcp_data` maps is data, not code: `templates/map_hcp_data.yaml` holds the named
+    mappings and `hcp_mapping.py` reads, checks and resolves them. Add an HCP output to map
+    there. A mapping without `default: true` is only mapped when `--mappings` names it, and a
+    new one is also listed in the command's help (`tests/test_hcp_mapping.py` checks that).
   - `qx_registry.py` / `qx_registry_build.py` — the command registry. Commands are discovered
     automatically from `.. qx_command:` blocks in python/matlab/bash docstrings; there is no
     hand-maintained command list. Add a command by writing its docstring block, then rebuild

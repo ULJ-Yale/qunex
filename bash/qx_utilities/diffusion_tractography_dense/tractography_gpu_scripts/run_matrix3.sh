@@ -42,7 +42,7 @@ TemplateFolder=$QUNEXLIBRARYETC/diffusion_tractography_dense/templates
 # -- Check inputs
 if [ "$2" == "" ];then
     echo ""
-    echo "usage: $0 <SessionsFolder> <Session> <Number_of_Samples>"
+    echo "usage: $0 <SessionsFolder> <Session> <Number_of_Samples> [<distance_correction> <store_streamlines_length> <nogpu> <diffusion_folder> <postprocess>]"
     echo ""
     exit 1
 fi
@@ -73,6 +73,10 @@ nogpu=$6
 
 # -- diffusion folder
 DiffusionFolder=$7
+
+# -- post-processing, 'no' stops once the matrix is tracked: the
+#    post-processing runs on the CPU and can be left for a later run
+PostProcess=${8:-yes}
 
 # Out name
 OutFileName="Conn3.dconn.nii"
@@ -167,6 +171,7 @@ o=" $oG --omatrix3 --target3=$ResultsFolder/Mat3_targets"
 # ----------------------------------------------------------
 
 # -- Clean prior results, specify commands and make executable
+rm -f $ResultsFolder/Mat3_tracking.done
 rm -f $ResultsFolder/commands_Mat3.sh &> /dev/null
 rm -rf $ResultsFolder/Mat3_logs
 mkdir -p $ResultsFolder/Mat3_logs
@@ -205,6 +210,17 @@ if [[ ! -f ${ResultsFolder}/fdt_matrix3.dot ]]; then
     echo "ERROR: ${ResultsFolder}/fdt_matrix3.dot, skipping post-processing."
     echo ""
     exit 1
+fi
+
+# -- mark the matrix as tracked, so that a later run can post-process it
+#    without tracking again
+touch $ResultsFolder/Mat3_tracking.done
+
+if [[ ${PostProcess} == "no" ]]; then
+    echo ""
+    echo "-- Matrix 3 Probtrackx tracking completed, post-processing is left for a later run."
+    echo ""
+    exit 0
 fi
 
 # ----------------------------------------------------------
