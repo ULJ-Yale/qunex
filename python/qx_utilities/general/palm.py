@@ -220,7 +220,7 @@ def run_palm(
                 separately for 2D and 3D analysis. All three values need to be
                 provided when the parameter is specified, for example::
 
-                    palm_args='T2HEC:2:0.5:26'
+                    palm_args='T2DHEC:2:0.5:26'
 
                 Defaults to H=2, E=1, C=26.
 
@@ -275,7 +275,7 @@ def run_palm(
             All three values need to be provided when the parameter is
             specified, for example::
 
-                palm_args="T2HEC:2:0.5:26|T3DHEC:4:1:6"
+                palm_args="T2DHEC:2:0.5:26|T3DHEC:4:1:6"
 
             If these two parameters are not specified, the default values
             specified by PALM are used, specifically, H=2, E=1, C=26 for 2D
@@ -354,6 +354,9 @@ def run_palm(
         + glob.glob(root + "*.nii.gz")
         + glob.glob(root + "*.gii")
     )
+    # never remove what the command is given as input
+    inputs = {os.path.realpath(e) for e in images + ([mask] if mask else [])}
+    files = [file for file in files if os.path.realpath(file) not in inputs]
     if len(files) > 0:
         if overwrite == "yes":
             print(" ---> cleaning up preexisting image files")
@@ -414,7 +417,7 @@ def run_palm(
     elif surface.lower() == "no":
         surface = False
     else:
-        raise ge.CommandError("run_palm", "Unknown surface option [%s]", surface)
+        raise ge.CommandError("run_palm", "Unknown surface option [%s]" % (surface))
 
     # --- setup and run
     toclean = []
@@ -435,6 +438,8 @@ def run_palm(
             for iformat, ext in extensions.items():
                 if image.endswith(ext):
                     break
+            else:
+                iformat = None
 
             if iformat is None:
                 raise ge.CommandFailed(
@@ -650,7 +655,8 @@ def run_palm(
             elif iformat in ["dtseries", "dscalar", "pscalar", "ptseries"]:
                 if mask.endswith(".ptseries.nii") or mask.endswith(".pscalar.nii") or mask.endswith(".dscalar.nii") or mask.endswith(".dtseries.nii"):
                     mask_cifti = troot + "_cifti_mask" + ext
-                    shutil.copy(mask, mask_cifti)
+                    # PALM fails to read a cifti file with a QuNex metadata block
+                    gi.remove_qunex_metadata(mask, mask_cifti)
                     toclean.append(mask_cifti)
                 else:
                     raise ge.CommandFailed(
@@ -697,6 +703,8 @@ def run_palm(
             command = (
                 ["palm"] + infiles + inargs + dargs + sargs + ["-o", root + "_volume"]
             )
+            if "-T" in command and t3set is not None:
+                command += [t3set]
             if subprocess.call(command):
                 raise ge.CommandFailed(
                     "run_palm",
