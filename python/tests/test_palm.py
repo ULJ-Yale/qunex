@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import tempfile
 from datetime import datetime
+from pathlib import Path
 
 import nibabel as nib
 import numpy as np
@@ -188,29 +189,133 @@ def test_unknown_image_format_is_reported(palm_calls):
     assert not palm_calls
 
 
-def test_split_cifti_input_takes_the_tfce_settings(palm_calls, monkeypatch, tmp_path):
-    """The volume takes the 3D settings and the surfaces the 2D ones."""
-    calls = []
+@pytest.fixture
+def split_palm(palm_calls, monkeypatch):
+    """
+    Stand-ins for PALM and wb_command on an image that is split: PALM leaves the
+    files in `results`, named without the root `out`, and a combined image holds
+    the files it is made of.
+    """
+    split = {"calls": [], "results": []}
 
     def parallel(jobs, cores=None):
-        calls.extend(jobs)
+        split["calls"] += jobs
+        for name in split["results"]:
+            Path("out" + name).write_text(name)
         return [{"name": job["name"], "exit": 0, "log": job["sout"]} for job in jobs]
 
+    def call(command):
+        if command[1] == "-cifti-create-dense-scalar":
+            options = ("-volume", "-left-metric", "-right-metric")
+            used = [command[command.index(e) + 1] for e in options if e in command]
+            Path(command[2]).write_text(" ".join(Path(e).read_text() for e in used))
+        return 0
+
     monkeypatch.setattr(palm.gc, "run_external_parallel", parallel)
-    monkeypatch.setattr(palm.subprocess, "call", lambda command: 0)
+    monkeypatch.setattr(palm.subprocess, "call", call)
     _cifti("image.dscalar.nii", np.ones((4, 5)))
+    return split
 
-    run_palm(
-        "image.dscalar.nii", root="out", cleanup="no", palm_args="T|T2DHEC:2:1:26|T3DHEC:4:1:6"
-    )
 
-    tails = {call["name"]: _palm_arguments(call["args"])[-6:] for call in calls}
+def _parts(volume, surface, volume_extension=".nii"):
+    """The three files PALM writes for a result of a split image."""
+    return [f"_volume{volume}{volume_extension}", f"_L{surface}.gii", f"_R{surface}.gii"]
+
+
+def _combined():
+    return {path.name: path.read_text().split() for path in Path().glob("out_*.dscalar.nii")}
+
+
+def test_split_cifti_input_takes_the_tfce_settings(split_palm):
+    """The volume takes the 3D settings and the surfaces the 2D ones."""
+    split_palm["results"] = _parts("_vox_tstat", "_dpv_tstat")
+
+    run_palm("image.dscalar.nii", root="out", palm_args="T|T2DHEC:2:1:26|T3DHEC:4:1:6")
+
+    tails = {call["name"]: _palm_arguments(call["args"])[-6:] for call in split_palm["calls"]}
     surface = ["-tfce_H", "2", "-tfce_E", "1", "-tfce_C", "26"]
     assert tails == {
         "PALM Volume": ["-tfce_H", "4", "-tfce_E", "1", "-tfce_C", "6"],
         "PALM Left Surface": surface,
         "PALM Right Surface": surface,
     }
+
+
+@pytest.mark.parametrize("extension", [".nii", ".nii.gz"])
+def test_split_results_are_combined(split_palm, extension):
+    """
+    PALM writes a volume as .nii.gz when it reads it without its NIfTI class,
+    and run_palm ended with an IndexError.
+    """
+    names = {
+        "out_reg_ztstat_C1": ("_vox_ztstat_c1", "_dpv_ztstat_c1"),
+        "out_reg_ztstat_fwep_C1": ("_vox_ztstat_fwep_c1", "_dpv_ztstat_fwep_c1"),
+        "out_tfce_ztstat_uncp_C10": ("_tfce_ztstat_uncp_c10", "_tfce_ztstat_uncp_c10"),
+    }
+    parts = {name: _parts(*files, extension) for name, files in names.items()}
+    split_palm["results"] = [file for files in parts.values() for file in files]
+
+    run_palm("image.dscalar.nii", root="out", palm_args="T")
+
+    assert _combined() == {f"{name}.dscalar.nii": files for name, files in parts.items()}
+    # and the parts are removed
+    assert not [path for path in Path().iterdir() if path.suffix in (".gii", ".gz")]
+
+
+def test_every_split_result_has_an_image_of_its_own(split_palm):
+    """
+    `_uncp*` took in the parametric `_uncparap` too, which replaced the p values
+    of the permutations, and with one contrast the second image replaced the first.
+    """
+    tails = {
+        "out_reg_tstat_uncp_C1": "_tstat_uncp_c1",
+        "out_reg_tstat_uncparap_C1": "_tstat_uncparap_c1",
+        "out_reg_tstat_fdrp_C1": "_tstat_fdrp_c1",
+        "out_reg_tstat_fdrparap_C1": "_tstat_fdrparap_c1",
+        "out_reg_fstat_M1_C0": "_fstat_m1",
+        "out_reg_fstat_M2_C0": "_fstat_m2",
+        "out_reg_vstat_M2_C3": "_vstat_m2_d1_c3",
+        "out_reg_gstat_C1": "_gstat_c1",
+        "out_reg_gstat_C1_perm000002": "_gstat_c1_perm000002",
+    }
+    parts = {name: _parts("_vox" + tail, "_dpv" + tail) for name, tail in tails.items()}
+    split_palm["results"] = [file for files in parts.values() for file in files]
+
+    run_palm("image.dscalar.nii", root="out", palm_args="T")
+
+    assert _combined() == {f"{name}.dscalar.nii": files for name, files in parts.items()}
+
+
+def test_surface_results_need_no_volume(split_palm):
+    files = _parts("", "_clustere_tstat_fwep_c1")[1:]
+    split_palm["results"] = files
+
+    run_palm("image.dscalar.nii", root="out", palm_args="C:3.1", surface="yes")
+
+    assert _combined() == {"out_clustere_tstat_fwep_C1.dscalar.nii": files}
+
+
+@pytest.mark.parametrize(
+    "results, error",
+    [
+        ([], "No PALM results"),
+        (_parts("_vox_tstat", "_dpv_tstat")[1:], "PALM results incomplete"),
+    ],
+)
+def test_missing_split_results_name_the_logs(split_palm, results, error):
+    complete = _parts("_tfce_tstat", "_tfce_tstat") if results else []
+    split_palm["results"] = results + complete
+
+    with pytest.raises(ge.CommandFailed) as raised:
+        run_palm("image.dscalar.nii", root="out", palm_args="T")
+
+    report = raised.value.report
+    assert report[0] == error
+    assert ("- out_reg_tstat_C0.dscalar.nii: no result for volume" in report) == bool(results)
+    assert {f"- out_{e}.log" for e in ("volume", "left_surface", "right_surface")} < set(report)
+    # nothing is combined or removed, what PALM wrote can be looked at
+    assert _combined() == {}
+    assert all(Path("out" + name).exists() for name in split_palm["results"])
 
 
 def test_palm_args_are_words(palm_calls):

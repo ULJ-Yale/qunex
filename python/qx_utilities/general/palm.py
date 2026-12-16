@@ -465,8 +465,6 @@ def run_palm(
 
     # --- setup and run
     toclean = []
-    cnum = re.compile(r".*_c([0-9]+).gii")
-    mnum = re.compile(r".*_m([0-9]+)_")
 
     extensions = {"nifti": ".nii.gz", "ptseries": ".ptseries.nii", "pscalar": ".pscalar.nii", "dtseries": ".dtseries.nii", "dscalar": ".dscalar.nii"}
 
@@ -851,210 +849,9 @@ def run_palm(
                 raise ge.CommandFailed("run_palm", *report)
 
         # --- process output
-        if not recombine:
-            pass
-        else:
+        if recombine:
             print(" ---> reconstructing split results into CIFTI files")
-
-            for pval in [
-                "_fdrp",
-                "_cfdrp",
-                "_mfdrp",
-                "_mcfdrp",
-                "_fwep",
-                "_uncp",
-                "_mfwep",
-                "_cfwep",
-                "_mcfwep",
-                "uncparap",
-                "fdrparap",
-                "",
-            ]:
-                for stat in [
-                    "tstat",
-                    "fstat",
-                    "vstat",
-                    "gstat",
-                    "rstat",
-                    "rsqstat",
-                    "mv_tstat",
-                    "mv_fstat",
-                    "mv_vstat",
-                    "mv_gstat",
-                    "mv_rstat",
-                    "mv_rsqstat",
-                    "mv_tsqstat",
-                    "mv_hotellingtsq",
-                    "ztstat",
-                    "zfstat",
-                    "zvstat",
-                    "zgstat",
-                    "zrstat",
-                    "zrsqstat",
-                    "zmv_tstat",
-                    "zmv_fstat",
-                    "zmv_vstat",
-                    "zmv_gstat",
-                    "zmv_rstat",
-                    "zmv_rsqstat",
-                    "zmv_tsqstat",
-                    "zmv_hotellingtsq",
-                ]:
-                    for volume_unit, surface_unit, unit_kind in [
-                        ("vox", "dpv", "reg"),
-                        ("tfce", "tfce", "tfce"),
-                        ("clustere", "clustere", "clustere"),
-                        ("clusterm", "clusterm", "clusterm"),
-                    ]:
-                        rvolumes = glob.glob(
-                            "%s_volume_%s_%s%s*.nii" % (root, volume_unit, stat, pval)
-                        )
-                        rleftsurfaces = glob.glob(
-                            "%s_L_%s_%s%s*.gii" % (root, surface_unit, stat, pval)
-                        )
-                        rrightsurfaces = glob.glob(
-                            "%s_R_%s_%s%s*.gii" % (root, surface_unit, stat, pval)
-                        )
-                        # print("     ... testing for: ", "%s_volume_%s_%s%s*.nii" % (root, volumeUnit, stat, pval), "found:", len(rvolumes))
-
-                        rvolumes.sort()
-                        rleftsurfaces.sort()
-                        rrightsurfaces.sort()
-
-                        if surface:
-                            if rleftsurfaces:
-                                if len(rleftsurfaces) != len(rrightsurfaces):
-                                    print(
-                                        "     ... WARNING: Nonmatching number of resulting surface files, please check PALM log for errors!"
-                                    )
-                                    continue
-                        else:
-                            if rvolumes:
-                                if len(rvolumes) != len(rleftsurfaces) or len(
-                                    rvolumes
-                                ) != len(rrightsurfaces):
-                                    print(
-                                        "     ... WARNING: Nonmatching number of resulting volume and surface files, please check PALM log for errors!"
-                                    )
-                                    continue
-
-                        while rleftsurfaces:
-                            if not surface:
-                                rvolume = rvolumes.pop(0)
-                            rleftsurface = rleftsurfaces.pop(0)
-                            rrightsurface = rrightsurfaces.pop(0)
-
-                            # --- get the contrast number
-                            C = cnum.match(rleftsurface)
-                            if C is None:
-                                C = "0"
-                            else:
-                                C = C.group(1)
-
-                            # --- get the modality number
-                            M = mnum.match(rleftsurface)
-                            if M is None:
-                                M = ""
-                            else:
-                                M = "_M%s" % (M.group(1))
-
-                            # --- compile target name
-                            targetfile = "%s_%s_%s%s%s_C%s.dscalar.nii" % (
-                                root,
-                                unit_kind,
-                                stat,
-                                pval,
-                                M,
-                                C,
-                            )
-                            print(
-                                "     ... creating",
-                                targetfile,
-                            )
-
-                            # --- and func to gii
-                            os.rename(
-                                rleftsurface, rleftsurface.replace(".gii", ".func.gii")
-                            )
-                            os.rename(
-                                rrightsurface,
-                                rrightsurface.replace(".gii", ".func.gii"),
-                            )
-                            rleftsurface = rleftsurface.replace(".gii", ".func.gii")
-                            rrightsurface = rrightsurface.replace(".gii", ".func.gii")
-
-                            if surface:
-                                command = [
-                                    "wb_command",
-                                    "-cifti-create-dense-scalar",
-                                    targetfile,
-                                    "-left-metric",
-                                    rleftsurface,
-                                    "-roi-left",
-                                    os.path.join(
-                                        atlas,
-                                        "hcp",
-                                        "standard_mesh_atlases",
-                                        "L.atlasroi.32k_fs_LR.shape.gii",
-                                    ),
-                                    "-right-metric",
-                                    rrightsurface,
-                                    "-roi-right",
-                                    os.path.join(
-                                        atlas,
-                                        "hcp",
-                                        "standard_mesh_atlases",
-                                        "R.atlasroi.32k_fs_LR.shape.gii",
-                                    ),
-                                ]
-                            else:
-                                command = [
-                                    "wb_command",
-                                    "-cifti-create-dense-scalar",
-                                    targetfile,
-                                    "-volume",
-                                    rvolume,
-                                    os.path.join(
-                                        atlas,
-                                        "hcp",
-                                        "standard_mesh_atlases",
-                                        "Atlas_ROIs.2.nii.gz",
-                                    ),
-                                    "-left-metric",
-                                    rleftsurface,
-                                    "-roi-left",
-                                    os.path.join(
-                                        atlas,
-                                        "hcp",
-                                        "standard_mesh_atlases",
-                                        "L.atlasroi.32k_fs_LR.shape.gii",
-                                    ),
-                                    "-right-metric",
-                                    rrightsurface,
-                                    "-roi-right",
-                                    os.path.join(
-                                        atlas,
-                                        "hcp",
-                                        "standard_mesh_atlases",
-                                        "R.atlasroi.32k_fs_LR.shape.gii",
-                                    ),
-                                ]
-                            if subprocess.call(command):
-                                raise ge.CommandFailed(
-                                    "run_palm",
-                                    "Create cifti failed",
-                                    "wb_command creating cifti file failed",
-                                    "The command ran: %s" % (" ".join(command)),
-                                )
-
-                            if os.path.exists(targetfile):
-                                print("... done!")
-                                if not surface:
-                                    os.remove(rvolume)
-                                os.remove(rleftsurface)
-                                os.remove(rrightsurface)
-                            else:
-                                print("... ops! File was not created!")
+            _combine_results(root, surface, atlas, [e["log"] for e in completed])
 
     except Exception:
         if cleanup == "yes":
@@ -1068,6 +865,106 @@ def run_palm(
         for f in toclean:
             if os.path.exists(f):
                 os.remove(f)
+
+
+# What PALM adds to the root in the name of a result: the part of the split image,
+# the unit, the statistic, which p values these are (none for the statistic
+# itself), and the modality, the design and the contrast when there are more of
+# them. Volumes are written as .nii.gz when PALM reads them with the functions of
+# FreeSurfer or FSL instead of its NIfTI class
+PALM_RESULT = re.compile(
+    r"_(?P<part>volume|L|R)"
+    r"_(?P<unit>vox|dpv|tfce|cluster[emdtp])"
+    r"_(?P<stat>z?(?:mv_)?(?:[tfvgr]|rsq|tsq)stat|z?mv_hotellingtsq)"
+    r"(?P<pval>_uncp|_m?c?(?:fdr|fwe)p|_(?:unc|fdr)parap)?"
+    r"(?:_m(?P<modality>[0-9]+))?(?:_d[0-9]+)?(?:_c(?P<contrast>[0-9]+))?"
+    r"(?P<extra>_dof|_perm[0-9]+)?"
+    r"(?:\.nii|\.nii\.gz|\.gii)"
+)
+
+
+def _palm_results(root):
+    """
+    The results PALM wrote for the parts of a split image: for the name of each
+    combined image a dictionary with the file of each part.
+    """
+    folder, base = os.path.split(root)
+    results = {}
+    for name in sorted(os.listdir(folder or ".")):
+        result = PALM_RESULT.fullmatch(name[len(base):]) if name.startswith(base) else None
+        if result is None:
+            continue
+        unit = "reg" if result["unit"] in ("vox", "dpv") else result["unit"]
+        target = "%s_%s_%s%s%s_C%s%s.dscalar.nii" % (
+            root,
+            unit,
+            result["stat"],
+            result["pval"] or "",
+            "_M" + result["modality"] if result["modality"] else "",
+            result["contrast"] or "0",
+            result["extra"] or "",
+        )
+        results.setdefault(target, {})[result["part"]] = os.path.join(folder, name)
+    return results
+
+
+def _combine_results(root, surface, atlas, logs):
+    """
+    Combine the results PALM wrote for the parts of a split image into a dense
+    scalar image each, and remove them.
+    """
+    parts = ["L", "R"] if surface else ["volume", "L", "R"]
+    results = _palm_results(root)
+
+    # checked before any is combined, so that they are all still there to look at
+    missing = [
+        "- %s: no result for %s" % (target, ", ".join(e for e in parts if e not in files))
+        for target, files in results.items()
+        if any(e not in files for e in parts)
+    ]
+    if missing or not results:
+        raise ge.CommandFailed(
+            "run_palm",
+            "PALM results incomplete" if results else "No PALM results",
+            "PALM finished, but not all of the results to combine into CIFTI files were found!",
+            *missing,
+            "The files PALM wrote were left as they are. Please check the PALM logs:",
+            *["- %s" % (log) for log in logs],
+        )
+
+    for target, files in results.items():
+        print("     ... creating", target)
+        _create_dense_scalar(target, files, parts, atlas)
+        print("... done!")
+
+
+def _create_dense_scalar(target, files, parts, atlas):
+    """Combine the files of the parts into `target`, and remove them."""
+    rois = os.path.join(atlas, "hcp", "standard_mesh_atlases")
+    command = ["wb_command", "-cifti-create-dense-scalar", target]
+    used = []
+
+    if "volume" in parts:
+        used.append(files["volume"])
+        command += ["-volume", used[-1], os.path.join(rois, "Atlas_ROIs.2.nii.gz")]
+
+    for part, side in (("L", "left"), ("R", "right")):
+        # wb_command expects the extension of a metric file
+        used.append(files[part][: -len(".gii")] + ".func.gii")
+        os.rename(files[part], used[-1])
+        roi = os.path.join(rois, "%s.atlasroi.32k_fs_LR.shape.gii" % (part))
+        command += ["-%s-metric" % (side), used[-1], "-roi-%s" % (side), roi]
+
+    if subprocess.call(command) or not os.path.exists(target):
+        raise ge.CommandFailed(
+            "run_palm",
+            "Create cifti failed",
+            "wb_command creating cifti file failed",
+            "The command ran: %s" % (" ".join(command)),
+        )
+
+    for f in used:
+        os.remove(f)
 
 
 def set_in_files(root, tail, nimages):
