@@ -16,6 +16,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 * List files can now state each session's group and other information: `create_list` copies them from the batch file with `--info` and adds a results folder with `--results`, and `--filter` now works on list files.
 * Added `add_batch_labels`, which adds labels such as the group to the sessions in a batch file: the same labels to the sessions selected with `--sessions` and `--filter`, or the labels of each session from a table.
 * Added fixel-based analysis of diffusion data registered with HCP MMORF, with FSL WHIM: `fsl_whim_template`, `fsl_whim_metrics` and `fsl_whim_glm`.
+* An extension found in several extensions folders is now used from the last of them only, with a warning, so a developer's copy fully replaces the installed one.
+* Fixed `QUNEXEXTENSIONSFOLDERS` naming more than one folder: QuNex ignored all of them once the environment was sourced.
 * `compute_bold_fc`, `extract_roi` and `run_qc` now fail when a call fails or its result is missing, including `.nii.gz` and list runs of `compute_bold_fc` and `eddyqcstats` without `dwi_eddy_qc`.
 * `hcp_msmall` and `hcp_dedrift_and_resample` now also resample `MRcorrThickness` by default.
 * Fixed some smaller bugs in `map_nii2bids` where `IntendedFor` was not populated and not all fieldmaps were converted.

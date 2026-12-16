@@ -25,13 +25,53 @@ import sys
 import importlib
 from inspect import signature, Parameter
 
-from qx_extension_paths import extension_folders, extension_python_folders
+from qx_extension_paths import (
+    extension_folders,
+    extension_python_folders,
+    overridden_extension_folders,
+)
 
 
 module_names = []
 modules      = {}
 
 arglist = []
+
+
+def _variable_prefix(extension):
+    """
+    The name the shell exports under: the folder name, upper-cased with the
+    underscores taken out, so `qx_example` gives `QXEXAMPLE`.
+    """
+    return extension.name.replace('_', '').upper()
+
+
+def _drop_overridden_copy(extension):
+    """
+    Takes a copy of an extension that another one overrides out of this
+    process's environment: its `bin` off `PATH`, its `matlab` folders off
+    `MATLABPATH`, and the variables naming its folders.
+
+    The environment script put them there when it was sourced before the folder
+    with the other copy was named. Left in place, a script or a MATLAB function
+    the copy in use no longer has would still be found in the overridden one.
+    """
+    def inside(path, folder):
+        # on the resolved paths, as the script writes the folders as they are named
+        path, folder = os.path.realpath(path), os.path.realpath(folder)
+        return path == folder or path.startswith(folder + os.sep)
+
+    for variable, folder in (('PATH', extension / 'bin'), ('MATLABPATH', extension / 'matlab')):
+        if os.environ.get(variable):
+            os.environ[variable] = os.pathsep.join(
+                entry for entry in os.environ[variable].split(os.pathsep)
+                if not (os.path.isabs(entry) and inside(entry, folder))
+            )
+
+    for suffix in ('PATH', 'LIB', 'BIN'):
+        variable = _variable_prefix(extension) + suffix
+        if os.environ.get(variable) and inside(os.environ[variable], extension):
+            del os.environ[variable]
 
 
 def register_extension_paths():
@@ -44,18 +84,19 @@ def register_extension_paths():
     inside a container the script is sourced once, when the container starts,
     and every later source returns immediately, so an extension installed
     afterwards had a `bin` folder nothing could call and `<EXT>PATH`,
-    `<EXT>LIB` and `<EXT>BIN` that nothing set.
+    `<EXT>LIB` and `<EXT>BIN` that nothing set. A copy of an extension that is
+    overridden since is taken out again, `_drop_overridden_copy`.
 
     Note the reach: this is the environment of the QuNex process and of
     everything it starts -- a bash command, a MATLAB call, a subprocess an
     extension's own python code spawns. It is not the environment of the shell
     QuNex was called from, which no process can change from the inside.
     """
-    for extension in extension_folders():
+    for extension in overridden_extension_folders():
+        _drop_overridden_copy(extension)
 
-        # the name the shell exports under: the folder name, upper-cased with
-        # the underscores taken out, so `qx_example` gives `QXEXAMPLE`
-        name = extension.name.replace('_', '').upper()
+    for extension in extension_folders():
+        name = _variable_prefix(extension)
 
         os.environ[f'{name}PATH'] = str(extension)
 

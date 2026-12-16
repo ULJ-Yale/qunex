@@ -34,6 +34,7 @@ from qx_extension_paths import (  # noqa: F401
     environment_fingerprint,
     extension_package_folder,
     extension_search_roots,
+    overridden_extension_folders,
 )
 
 
@@ -325,24 +326,39 @@ def discover_extension_registries(
 
     Returns: [("extension:<name>", Path(.../qx_<name>/qx_commands.yaml)), ...]
 
-    If the same extension exists in multiple roots, later roots override earlier ones.
+    The copy of an extension is the one `extension_folders()` takes its code
+    from, whether or not its registry is built: the registry of a copy it
+    overrides would list commands that are then imported from another folder.
     """
-    roots = extension_search_roots()
-    found: Dict[str, Path] = {}
+    found: List[Tuple[str, Path]] = []
 
-    for root in roots:
-        if not root.exists() or not root.is_dir():
+    for ext_dir in extension_folders():
+        ext_name = ext_dir.name[len("qx_") :].strip()
+        if not ext_name:
             continue
-        for ext_dir in sorted([p for p in root.iterdir() if p.is_dir() and p.name.startswith("qx_")]):
-            ext_name = ext_dir.name[len("qx_") :].strip()
-            if not ext_name:
-                continue
-            reg_path = ext_dir / registry_filename
-            if require_registry_file and not reg_path.exists():
-                continue
-            found[f"extension:{ext_name}"] = reg_path
+        reg_path = ext_dir / registry_filename
+        if require_registry_file and not reg_path.exists():
+            _warn_registry_not_built(ext_dir, registry_filename)
+            continue
+        found.append((f"extension:{ext_name}", reg_path))
 
-    return sorted(found.items(), key=lambda x: x[0])
+    return sorted(found, key=lambda x: x[0])
+
+
+def _warn_registry_not_built(extension: Path, registry_filename: str) -> None:
+    """
+    Say that an extension's commands are gone because the copy that is used has
+    no registry, when a copy it overrides has one and would have provided them.
+    """
+    for copy in overridden_extension_folders():
+        if copy.name == extension.name and (copy / registry_filename).exists():
+            name = extension.name[len("qx_"):]
+            _warn(
+                f"extension '{name}' is taken from {extension}, which has no command registry and "
+                f"overrides the copy in {copy}. Its commands are not available until you run: "
+                f"qunex build_qx_extensions --extensions={name}"
+            )
+            return
 
 
 def load_qx_registry(

@@ -328,8 +328,9 @@ command:
   subprocess (`FSL_FIX_MATLAB_MODE=<n> <command>` on a shell command line) rather than setting
   `os.environ`: a value set there also reaches every later session of the run. The one
   exception is process setup: `extensions.register_extension_paths` names the extensions'
-  folders (`<EXT>PATH`/`LIB`/`BIN`, `PATH`) when QuNex is imported, before `--test` is read,
-  the same for a run and a dry run, as the environment script does;
+  folders (`<EXT>PATH`/`LIB`/`BIN`, `PATH`), and takes those of an overridden copy off `PATH`
+  and `MATLABPATH`, when QuNex is imported, before `--test` is read, the same for a run and a
+  dry run, as the environment script does;
 - **report what would have happened** rather than falling silent: `... test, not run: <command>`,
   `test, not copied:`, `test, not removed:`. A dry run that guards its work but says nothing is
   not worth running. `fs.py`'s `_run_external`/`_copy` and `workflow.py`'s

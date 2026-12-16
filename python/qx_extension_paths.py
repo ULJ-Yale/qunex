@@ -103,24 +103,44 @@ def extension_search_roots() -> List[Path]:
     return uniq
 
 
-def extension_folders() -> List[Path]:
-    """
-    Every extension QuNex can see, as its own `qx_<name>` folder.
-
-    An extension found under more than one root is taken from the last of them,
-    which is how the registry resolves it too -- so the code that runs and the
-    folders set up for it are always the same copy.
-    """
-    found: Dict[str, Path] = {}
+def _extension_copies() -> Dict[str, List[Path]]:
+    """Every copy of each extension, by folder name, in the order of the roots."""
+    copies: Dict[str, List[Path]] = {}
 
     for root in extension_search_roots():
         if not root.is_dir():
             continue
         for extension in sorted(root.iterdir()):
             if extension.is_dir() and extension.name.startswith("qx_"):
-                found[extension.name] = extension
+                copies.setdefault(extension.name, []).append(extension)
 
-    return [found[name] for name in sorted(found)]
+    return copies
+
+
+def extension_folders() -> List[Path]:
+    """
+    Every extension QuNex can see, as its own `qx_<name>` folder.
+
+    An extension found under more than one root is taken from the last of them.
+    The registry is read from the same copy, and `qunex_environment.sh` follows
+    the same rule -- so the code that runs and the folders set up for it are
+    always the same copy.
+    """
+    copies = _extension_copies()
+    return [copies[name][-1] for name in sorted(copies)]
+
+
+def overridden_extension_folders() -> List[Path]:
+    """
+    The copies `extension_folders()` passes over: those of an extension that is
+    also under a later root. A link to the copy that is used is not one of them.
+    """
+    return [
+        copy
+        for copies in _extension_copies().values()
+        for copy in copies[:-1]
+        if not copy.samefile(copies[-1])
+    ]
 
 
 def extension_python_folders() -> List[str]:

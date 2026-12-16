@@ -423,28 +423,21 @@ extensions_notice_printed=FALSE
 QUNEXEXTENSIONS=""
 QXEXTENSIONSPY=""
 
-# -- covert $QUNEXEXTENSIONSFOLDERS from colon separated to space
-QUNEXEXTENSIONSFOLDERS=`echo $QUNEXEXTENSIONSFOLDERS | tr ':' ' '`
-
 # -- QUNEXEXTENSIONFOLDERS is the spelling the python half used to read on its
 #    own, which left a folder named in only one of them half registered. It is
 #    still accepted so that an installation setting it keeps working
-QUNEXEXTENSIONFOLDERS=`echo $QUNEXEXTENSIONFOLDERS | tr ':' ' '`
 if [ -n "$QUNEXEXTENSIONFOLDERS" ]
 then
     echo "WARNING: QUNEXEXTENSIONFOLDERS is deprecated and will be removed in a future release. Please name the extension folders in QUNEXEXTENSIONSFOLDERS instead." >&2
 fi
 
-# -- the folders named in the environment, de-duplicated so that one named in
-#    both variables -- which is how an installation migrates from the old
-#    spelling -- is registered once and not twice. A folder somebody named and
-#    QuNex can not use is worth a line; the two fixed roots are absent on most
-#    installations and are passed over in silence
+# -- the folders named in the environment. A folder somebody named and QuNex can
+#    not use is worth a line; the two fixed roots are absent on most
+#    installations and are passed over in silence. The variables are left colon
+#    separated, as they are exported and python reads them too
 QUNEXEXTENSIONSNAMED=""
-for extensions_folder in $QUNEXEXTENSIONSFOLDERS $QUNEXEXTENSIONFOLDERS
+for extensions_folder in `echo $QUNEXEXTENSIONSFOLDERS:$QUNEXEXTENSIONFOLDERS | tr ':' ' '`
 do
-    case " $QUNEXEXTENSIONSNAMED " in *" $extensions_folder "*) continue ;; esac
-
     if [ ! -d "$extensions_folder" ]
     then
         echo "WARNING: extensions folder '$extensions_folder' does not exist or is not a folder, skipping it." >&2
@@ -454,77 +447,121 @@ do
     QUNEXEXTENSIONSNAMED="$QUNEXEXTENSIONSNAMED $extensions_folder"
 done
 
-# -- loop through plugin folders
+# every extension in those folders, in the order they are searched. A folder is
+# searched once, however many times and under however many paths it is named, as
+# when an installation migrates from the old spelling by setting both variables
+extensions_searched=""
+extensions_copies=""
 for extensions_folder in "$QUNEXPATH/qx_extensions" "$TOOLS/qx_extensions" $QUNEXEXTENSIONSNAMED
 do
-    # -- identify extensions and loop through them
-    for extension in `ls -d $extensions_folder/qx_* 2> /dev/null`
+    for extension_copy in $extensions_searched
     do
-        # -- Notify processing
-        if [ $extensions_notice_printed == 'FALSE' ]
-        then
-            echo "QuNex extensions identified"
-            extensions_notice_printed=TRUE
-        fi
+        if [ "$extensions_folder" -ef "$extension_copy" ]; then continue 2; fi
+    done
+    extensions_searched="$extensions_searched $extensions_folder"
 
-        # -- Process plugin
-        extension_name=`basename $extension`
-        echo "---> Registering extension $extension_name"
-
-        QUNEXEXTENSIONS="$QUNEXEXTENSIONS:$extensions_folder/$extension_name"
-
-        # -- Register paths
-        extension_root=`echo $extension_name | tr -d "_" | tr '[:lower:]' '[:upper:]'`
-        echo "    ... setting ${extension_root}PATH to '$extensions_folder/$extension_name'"
-        export ${extension_root}PATH="$extensions_folder/$extension_name"
-
-        if [ -e "$extensions_folder/$extension_name/lib" ]
-        then
-            echo "    ... setting ${extension_root}LIB to '$extensions_folder/$extension_name/lib'"
-            export ${extension_root}LIB="$extensions_folder/$extension_name/lib"
-        fi
-
-        # -- Add bin folder to PATH
-        if [ -e "$extensions_folder/$extension_name/bin" ]
-        then
-            echo "    ... setting ${extension_root}BIN to '$extensions_folder/$extension_name/bin'"
-            export ${extension_root}BIN="$extensions_folder/$extension_name/bin"
-            PATH="$extensions_folder/$extension_name/bin":$PATH
-            echo "    ... added $extensions_folder/$extension_name/bin to PATH"
-        fi
-
-        # -- Add python folder to QXEXTENSIONSPY. On the folder and not on the
-        #    qx_modules file inside it: a python command is imported by a path
-        #    dotted relative to this folder, so an extension without the file
-        #    had commands that were listed and dispatched and then failed
-        if [ -d "$extensions_folder/$extension_name/python" ]
-        then
-            QXEXTENSIONSPY="$extensions_folder/$extension_name/python":$QXEXTENSIONSPY
-            echo "    ... added $extensions_folder/$extension_name/python to QXEXTENSIONSPY"
-        fi
-
-        # -- Add matlab folder and content to MATLABPATH
-        if [ -e "$extensions_folder/$extension_name/matlab" ]
-        then
-            MATLABPATH="$extensions_folder/$extension_name/matlab":$MATLABPATH
-            echo "    ... added $extensions_folder/$extension_name/matlab to MATLABPATH"
-
-            # -- Add subfolders if listed
-            if [ -f "$extensions_folder/$extension_name/matlab/matlabpaths" ]
-            then
-                for matlab_folder in `cat $extensions_folder/$extension_name/matlab/matlabpaths`
-                do
-                    if [ -e "$extensions_folder/$extension_name/matlab/$matlab_folder" ]
-                    then
-                        MATLABPATH="$extensions_folder/$extension_name/matlab/$matlab_folder":$MATLABPATH
-                        echo "    ... added $extensions_folder/$extension_name/matlab/$matlab_folder to MATLABPATH"
-                    fi
-                done
-            fi
-        fi
-        echo ""
+    for extension in $extensions_folder/qx_*
+    do
+        if [ -d "$extension" ]; then extensions_copies="$extensions_copies $extension"; fi
     done
 done
+
+# a colon separated list ($1) without a folder ($2) and the folders below it
+qx_env_drop_folder() {
+    printf '%s\n' "$1" | tr ':' '\n' | awk -v folder="$2" '$0 != folder && index($0, folder "/") != 1' | paste -s -d ':' -
+}
+
+# -- loop through the extensions
+for extension in $extensions_copies
+do
+    extension_name=${extension##*/}
+    extension_root=`echo $extension_name | tr -d "_" | tr '[:lower:]' '[:upper:]'`
+
+    # an extension found in several folders is taken from the last of them, as
+    # python/qx_extension_paths.py takes it, so a copy in a folder somebody named
+    # replaces the installed one
+    for extension_copy in $extensions_copies
+    do
+        if [ "${extension_copy##*/}" == "$extension_name" ]; then extension_used=$extension_copy; fi
+    done
+
+    if [ "$extension" != "$extension_used" ]
+    then
+        # a link to the copy that is used is not a second copy
+        if [ "$extension" -ef "$extension_used" ]; then continue; fi
+
+        echo "WARNING: extension $extension_name is in more than one extensions folder: using '$extension_used', ignoring '$extension'." >&2
+
+        # what an earlier sourcing in this shell set up for the ignored copy
+        PATH=`qx_env_drop_folder "$PATH" "$extension/bin"`
+        MATLABPATH=`qx_env_drop_folder "$MATLABPATH" "$extension/matlab"`
+        unset ${extension_root}PATH ${extension_root}LIB ${extension_root}BIN
+        continue
+    fi
+
+    # -- Notify processing
+    if [ $extensions_notice_printed == 'FALSE' ]
+    then
+        echo "QuNex extensions identified"
+        extensions_notice_printed=TRUE
+    fi
+
+    # -- Process plugin
+    echo "---> Registering extension $extension_name"
+
+    QUNEXEXTENSIONS="$QUNEXEXTENSIONS:$extension"
+
+    # -- Register paths
+    echo "    ... setting ${extension_root}PATH to '$extension'"
+    export ${extension_root}PATH="$extension"
+
+    if [ -e "$extension/lib" ]
+    then
+        echo "    ... setting ${extension_root}LIB to '$extension/lib'"
+        export ${extension_root}LIB="$extension/lib"
+    fi
+
+    # -- Add bin folder to PATH
+    if [ -e "$extension/bin" ]
+    then
+        echo "    ... setting ${extension_root}BIN to '$extension/bin'"
+        export ${extension_root}BIN="$extension/bin"
+        PATH="$extension/bin":$PATH
+        echo "    ... added $extension/bin to PATH"
+    fi
+
+    # -- Add python folder to QXEXTENSIONSPY. On the folder and not on the
+    #    qx_modules file inside it: a python command is imported by a path
+    #    dotted relative to this folder, so an extension without the file
+    #    had commands that were listed and dispatched and then failed
+    if [ -d "$extension/python" ]
+    then
+        QXEXTENSIONSPY="$extension/python":$QXEXTENSIONSPY
+        echo "    ... added $extension/python to QXEXTENSIONSPY"
+    fi
+
+    # -- Add matlab folder and content to MATLABPATH
+    if [ -e "$extension/matlab" ]
+    then
+        MATLABPATH="$extension/matlab":$MATLABPATH
+        echo "    ... added $extension/matlab to MATLABPATH"
+
+        # -- Add subfolders if listed
+        if [ -f "$extension/matlab/matlabpaths" ]
+        then
+            for matlab_folder in `cat $extension/matlab/matlabpaths`
+            do
+                if [ -e "$extension/matlab/$matlab_folder" ]
+                then
+                    MATLABPATH="$extension/matlab/$matlab_folder":$MATLABPATH
+                    echo "    ... added $extension/matlab/$matlab_folder to MATLABPATH"
+                fi
+            done
+        fi
+    fi
+    echo ""
+done
+unset -f qx_env_drop_folder
 
 export PATH MATLABPATH QUNEXEXTENSIONS QXEXTENSIONSPY
 
