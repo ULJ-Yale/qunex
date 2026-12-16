@@ -1,5 +1,5 @@
 version: 1
-generated_at: '2026-12-12T11:12:59.188978+00:00'
+generated_at: '2026-12-16T07:25:46.687781+00:00'
 source:
     id: core
 commands:
@@ -11747,7 +11747,7 @@ commands:
             ---> Here 'run2' would be specified as --hcp_suffix='-run2'
     -   name: scenetemplatefolder
         type: str
-        default: ${TOOLS}/${QUNEXREPO}/qx_library/data/scenes/qc
+        default: ${QUNEXPATH}/qx_library/data/scenes/qc
         description: 'The template folder: an absolute path, or one relative to the study folder. It holds the template of
             the modality, template_<modality>_qc.wb.scene, and for --boldfc template_scalar_bold_qc.wb.scene (pscalar) or
             template_pconn_bold_qc.wb.scene (pconn). A BOLD template the folder does not hold is taken from the QuNex defaults.'

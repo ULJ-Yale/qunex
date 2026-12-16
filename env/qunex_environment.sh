@@ -25,7 +25,14 @@
 #
 #    TOOLS=/<absolute_path_to_software_folder>
 #    export TOOLS
-#    source $TOOLS/env/qunex_environment.sh
+#    source $TOOLS/qunex/env/qunex_environment.sh
+#
+# * To use another QuNex clone than $TOOLS/qunex, set QUNEXREPO before sourcing
+#   the script of that clone, either to the name of its folder in $TOOLS or to its
+#   absolute path:
+#
+#    export QUNEXREPO=/<absolute_path_to_the_clone>
+#    source $QUNEXREPO/env/qunex_environment.sh
 #
 # ## PREREQUISITE PRIOR PROCESSING
 #
@@ -127,7 +134,12 @@ if [ -e ~/qunexinit.sh ]; then
     source ~/qunexinit.sh
 fi
 
-QUNEXPATH=${TOOLS}/${QUNEXREPO}
+# QUNEXREPO is the clone to use: a folder in TOOLS, or an absolute path to one
+# that is elsewhere. Everything else finds the clone through QUNEXPATH
+case "$QUNEXREPO" in
+    /*) QUNEXPATH=$QUNEXREPO ;;
+    *)  QUNEXPATH=${TOOLS}/${QUNEXREPO} ;;
+esac
 QuNexVer=`cat ${QUNEXPATH}/VERSION.md`
 export QUNEXPATH QUNEXREPO QuNexVer
 

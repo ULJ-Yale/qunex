@@ -45,7 +45,7 @@ A non-empty one is the exact list of user-visible changes to review.
 
 Usage::
 
-    cd $QUNEXREPO/python
+    cd $QUNEXPATH/python
     tests/log_render_diff.py qx_utilities/hcp/hcp_fmri_volume.py
     tests/log_render_diff.py --rev master qx_utilities/hcp/*.py
 

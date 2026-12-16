@@ -89,16 +89,6 @@ Parameters:
         Specify if you want to save out the matrix as a CSV file.
 
 Examples:
-    Run directly via::
-
-        ${TOOLS}/${QUNEXREPO}/bash/qx_utilities/parcellate_bold.sh \\
-            --<parameter1> \\
-            --<parameter2> \\
-            --<parameter3> ... \\
-            --<parameterN>
-
-    NOTE: --scheduler is not available via direct script call.
-
     Run via::
 
         qunex parcellate_bold \\

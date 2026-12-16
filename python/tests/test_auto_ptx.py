@@ -205,13 +205,13 @@ def base_env(tmp_path, fsl_dir, etc=None):
 def run_qunex_sh(tmp_path, fsl_dir, etc, args, auto_ptx_folder, **extra):
     """
     Run bin/qunex.sh as tests/test_bash_scripts.py does: it finds itself
-    through TOOLS and QUNEXREPO and needs gmri on the PATH, after the stubs.
+    through QUNEXPATH and needs gmri on the PATH, after the stubs.
     """
     env = base_env(tmp_path, fsl_dir, etc)
     env["PATH"] = os.pathsep.join(
         [str(fsl_dir / "bin"), str(REPO / "python" / "qx_utilities"), os.environ["PATH"]]
     )
-    env.update(TOOLS=str(REPO.parent), QUNEXREPO=REPO.name, QUNEXPATH=str(REPO))
+    env.update(TOOLS=str(REPO.parent), QUNEXPATH=str(REPO))
     if auto_ptx_folder is not None:
         env["AutoPtxFolder"] = auto_ptx_folder
     env.update(extra)

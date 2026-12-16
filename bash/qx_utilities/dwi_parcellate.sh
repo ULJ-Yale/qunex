@@ -70,18 +70,6 @@ Parameters:
         - 'log'      ... log-transformed waytotal normalized.
 
 Examples:
-    Run directly via:
-
-    ::
-
-        ${TOOLS}/${QUNEXREPO}/bash/qx_utilities/dwi_parcellate.sh \\
-            --<parameter1> \\
-            --<parameter2> \\
-            --<parameter3> ... \\
-            --<parameterN>
-
-    NOTE: --scheduler is not available via direct script call.
-
     Run via::
 
         qunex dwi_parcellate \\

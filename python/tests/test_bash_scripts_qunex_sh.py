@@ -13,8 +13,8 @@ one command the front end still runs itself, works in the study, on each
 session's own bedpostX folder, and logs where ``gmri log_folder`` says a run
 through gmri would, the output of a scheduled job included; a deprecated name
 of a gmri command runs it, and a dry run sets no threads. The front end finds
-itself through ``TOOLS`` and ``QUNEXREPO``, so these tests set them, and
-``QUNEXPATH``, to this repository, and put ``gmri`` on the PATH.
+itself through ``QUNEXPATH``, so these tests set it to this repository, and put
+``gmri`` on the PATH.
 """
 
 import os
@@ -60,8 +60,8 @@ def bedpostx_folder(study, session="S1"):
 def run_qunex_sh(tmp_path, args, cwd=None):
     """
     Run bin/qunex.sh with bash in `cwd`, by default tmp_path, which is also the
-    home folder. It finds itself through TOOLS and QUNEXREPO, and gmri on PATH,
-    so those are set to this repository; the stubs in tmp_path/stubs come
+    home folder. It finds itself through QUNEXPATH, and gmri on PATH, so
+    those are set to this repository; the stubs in tmp_path/stubs come
     first.
     """
     return subprocess.run(
@@ -77,7 +77,6 @@ def run_qunex_sh(tmp_path, args, cwd=None):
             ),
             "HOME": str(tmp_path),
             "TOOLS": str(REPO.parent),
-            "QUNEXREPO": REPO.name,
             "QUNEXPATH": str(REPO),
             "AutoPtxFolder": str(tmp_path / "autoptx"),
         },

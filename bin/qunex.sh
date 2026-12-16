@@ -28,7 +28,7 @@ TimeStamp=`date +%Y-%m-%d_%H.%M.%S.%6N`
 qunex_commands="auto_ptx"
 
 # version
-QuNexVer=`cat ${TOOLS}/${QUNEXREPO}/VERSION.md`
+QuNexVer=`cat ${QUNEXPATH}/VERSION.md`
 
 # ------------------------------------------------------------------------------
 # -- General help usage
@@ -142,7 +142,7 @@ bash_call_execute() {
     Platform="Platform Information: `uname -a`"
     # -- Check if Matlab command
     unset QuNexMatlabCall
-    matlab_functions_check=`find $TOOLS/$QUNEXREPO/matlab/ -name "*.m" | grep -v "archive/"`
+    matlab_functions_check=`find ${QUNEXPATH}/matlab/ -name "*.m" | grep -v "archive/"`
 
     if [[ ! -z $CommandToRun ]]; then
         if [[ ! -z `echo $matlab_functions_check | grep "$CommandToRun"` ]]; then
@@ -306,7 +306,7 @@ bash_call_execute() {
 
 dwi_legacy_gpu() {
     # -- Specify command variable
-    QuNexCallToRun="${TOOLS}/${QUNEXREPO}/bash/qx_utilities/dwi_legacy_gpu.sh \
+    QuNexCallToRun="${QUNEXPATH}/bash/qx_utilities/dwi_legacy_gpu.sh \
     --sessionsfolder=${SessionsFolder} \
     --session=${CASE} \
     --usefieldmap=${UseFieldmap} \
@@ -326,7 +326,7 @@ dwi_legacy_gpu() {
 
 show_usage_dwi_legacy_gpu() {
     echo ""; echo "qunex ${usage_input}"
-    ${TOOLS}/${QUNEXREPO}/bash/qx_utilities/dwi_legacy_gpu.sh
+    ${QUNEXPATH}/bash/qx_utilities/dwi_legacy_gpu.sh
 }
 
 # -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -344,7 +344,7 @@ dwi_eddy_qc() {
         exit 1
     fi
     # -- Specify command variable
-    QuNexCallToRun=". ${TOOLS}/${QUNEXREPO}/bash/qx_utilities/dwi_eddy_qc.sh \
+    QuNexCallToRun=". ${QUNEXPATH}/bash/qx_utilities/dwi_eddy_qc.sh \
     --sessionsfolder=${SessionsFolder} \
     --session=${CASE} \
     --eddybase=${EddyBase} \
@@ -362,7 +362,7 @@ dwi_eddy_qc() {
 
 show_usage_dwi_eddy_qc() {
     echo ""; echo "qunex ${usage_input}"
-    ${TOOLS}/${QUNEXREPO}/bash/qx_utilities/dwi_eddy_qc.sh
+    ${QUNEXPATH}/bash/qx_utilities/dwi_eddy_qc.sh
 }
 
 # -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -371,7 +371,7 @@ show_usage_dwi_eddy_qc() {
 
 dwi_parcellate() {
     # -- Specify command variable
-    QuNexCallToRun=". ${TOOLS}/${QUNEXREPO}/bash/qx_utilities/dwi_parcellate.sh \
+    QuNexCallToRun=". ${QUNEXPATH}/bash/qx_utilities/dwi_parcellate.sh \
     --sessionsfolder=${SessionsFolder} \
     --session=${CASE} \
     --matrixversion=${MatrixVersion} \
@@ -387,7 +387,7 @@ dwi_parcellate() {
 show_usage_dwi_parcellate() {
     echo ""
     echo "qunex ${usage_input}"
-    ${TOOLS}/${QUNEXREPO}/bash/qx_utilities/dwi_parcellate.sh
+    ${QUNEXPATH}/bash/qx_utilities/dwi_parcellate.sh
 }
 
 # -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -410,7 +410,7 @@ dwi_seed_tractography_dense() {
 
 show_usage_dwi_seed_tractography_dense() {
     echo "qunex ${usage_input}"
-    ${TOOLS}/${QUNEXREPO}/bash/qx_utilities/dwi_seed_tractography_dense.sh
+    ${QUNEXPATH}/bash/qx_utilities/dwi_seed_tractography_dense.sh
 }
 
 # -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -435,7 +435,7 @@ compute_bold_fc() {
     if [[ ${Calculation} == "seed" ]]; then
         echo ""
         # -- Specify command variable
-        QuNexCallToRun="${TOOLS}/${QUNEXREPO}/bash/qx_utilities/compute_bold_fc.sh \
+        QuNexCallToRun="${QUNEXPATH}/bash/qx_utilities/compute_bold_fc.sh \
         --sessionsfolder=${SessionsFolder} \
         --calculation=${Calculation} \
         --runtype=${RunType} \
@@ -460,7 +460,7 @@ compute_bold_fc() {
     if [[ ${Calculation} == "gbc" ]]; then
         echo ""
         # -- Specify command variable
-        QuNexCallToRun="${TOOLS}/${QUNEXREPO}/bash/qx_utilities/compute_bold_fc.sh \
+        QuNexCallToRun="${QUNEXPATH}/bash/qx_utilities/compute_bold_fc.sh \
         --sessionsfolder=${SessionsFolder} \
         --calculation=${Calculation} \
         --runtype=${RunType} \
@@ -489,7 +489,7 @@ compute_bold_fc() {
     if [[ ${Calculation} == "dense" ]]; then
         echo ""
         # -- Specify command variable
-        QuNexCallToRun="${TOOLS}/${QUNEXREPO}/bash/qx_utilities/compute_bold_fc.sh \
+        QuNexCallToRun="${QUNEXPATH}/bash/qx_utilities/compute_bold_fc.sh \
         --sessionsfolder=${SessionsFolder} \
         --calculation=${Calculation} \
         --runtype=${RunType} \
@@ -508,7 +508,7 @@ compute_bold_fc() {
 
 show_usage_compute_bold_fc() {
     echo ""; echo "qunex ${usage_input}"
-    ${TOOLS}/${QUNEXREPO}/bash/qx_utilities/compute_bold_fc.sh
+    ${QUNEXPATH}/bash/qx_utilities/compute_bold_fc.sh
 }
 
 # -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -526,7 +526,7 @@ parcellate_anat() {
     ExtractData="$ExtractData"
     Overwrite="$Overwrite"
     # -- Specify command variable
-    QuNexCallToRun=". ${TOOLS}/${QUNEXREPO}/bash/qx_utilities/parcellate_anat.sh \
+    QuNexCallToRun=". ${QUNEXPATH}/bash/qx_utilities/parcellate_anat.sh \
     --sessionsfolder=${SessionsFolder} \
     --session=${CASE} \
     --inputdatatype=${InputDataType} \
@@ -540,7 +540,7 @@ parcellate_anat() {
 
 show_usage_parcellate_anat() {
     echo ""; echo "qunex ${usage_input}"
-    ${TOOLS}/${QUNEXREPO}/bash/qx_utilities/parcellate_anat.sh
+    ${QUNEXPATH}/bash/qx_utilities/parcellate_anat.sh
 }
 
 # -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -555,7 +555,7 @@ parcellate_bold() {
         BOLDOutput="${OutPath}"
     fi
     # -- Specify command variable
-    QuNexCallToRun=". ${TOOLS}/${QUNEXREPO}/bash/qx_utilities/parcellate_bold.sh \
+    QuNexCallToRun=". ${QUNEXPATH}/bash/qx_utilities/parcellate_bold.sh \
     --sessionsfolder='${SessionsFolder}' \
     --sessions='${CASE}' \
     --inputfile='${InputFile}' \
@@ -576,7 +576,7 @@ parcellate_bold() {
 
 show_usage_parcellate_bold() {
     echo ""; echo "qunex ${usage_input}"
-    ${TOOLS}/${QUNEXREPO}/bash/qx_utilities/parcellate_bold.sh
+    ${QUNEXPATH}/bash/qx_utilities/parcellate_bold.sh
 }
 
 # -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -585,7 +585,7 @@ show_usage_parcellate_bold() {
 
 extract_roi() {
     # -- Specify command variable
-    QuNexCallToRun=". ${TOOLS}/${QUNEXREPO}/bash/qx_utilities/extract_roi.sh \
+    QuNexCallToRun=". ${QUNEXPATH}/bash/qx_utilities/extract_roi.sh \
     --roifile='${ROIFile}' \
     --inputfile='${InputFile}' \
     --outpath='${OutPath}' \
@@ -598,7 +598,7 @@ extract_roi() {
 show_usage_extract_roi() {
     echo ""
     echo "qunex ${usage_input}"
-    ${TOOLS}/${QUNEXREPO}/bash/qx_utilities/extract_roi.sh
+    ${QUNEXPATH}/bash/qx_utilities/extract_roi.sh
 }
 
 # ------------------------------------------------------------------------------------------------------
@@ -705,7 +705,7 @@ dwi_dtifit() {
     fi
 
     # -- Specify command variable
-    QuNexCallToRun=". ${TOOLS}/${QUNEXREPO}/bash/qx_utilities/dwi_dtifit.sh \
+    QuNexCallToRun=". ${QUNEXPATH}/bash/qx_utilities/dwi_dtifit.sh \
     --sessionsfolder='${SessionsFolder}' \
     --session='${CASE}' \
     --overwrite='${Overwrite}' \
@@ -717,7 +717,7 @@ dwi_dtifit() {
 
 show_usage_dwi_dtifit() {
     echo ""; echo "qunex ${usage_input}"
-    ${TOOLS}/${QUNEXREPO}/bash/qx_utilities/dwi_dtifit.sh
+    ${QUNEXPATH}/bash/qx_utilities/dwi_dtifit.sh
 }
 
 # ------------------------------------------------------------------------------------------------------
@@ -726,7 +726,7 @@ show_usage_dwi_dtifit() {
 
 dwi_bedpostx_gpu() {
     # -- Specify command variable
-    QuNexCallToRun=". ${TOOLS}/${QUNEXREPO}/bash/qx_utilities/dwi_bedpostx_gpu.sh \
+    QuNexCallToRun=". ${QUNEXPATH}/bash/qx_utilities/dwi_bedpostx_gpu.sh \
     --sessionsfolder='${SessionsFolder}' \
     --session='${CASE}' \
     --diffusion_folder='${DiffusionFolder}' \
@@ -748,7 +748,7 @@ dwi_bedpostx_gpu() {
 
 show_usage_dwi_bedpostx_gpu() {
     echo ""; echo "qunex ${usage_input}"
-    ${TOOLS}/${QUNEXREPO}/bash/qx_utilities/dwi_bedpostx_gpu.sh
+    ${QUNEXPATH}/bash/qx_utilities/dwi_bedpostx_gpu.sh
 }
 
 # ------------------------------------------------------------------------------------------------------------------------------
@@ -772,7 +772,7 @@ auto_ptx() {
     fi
     # the scripts are in this repository; AutoPtxFolder names others
     if [[ -z ${AutoPtxFolder} ]]; then
-        AutoPtxFolder="${TOOLS}/${QUNEXREPO}/bash/qx_utilities/diffusion_tractography_dense/auto_ptx_hcp_extended"
+        AutoPtxFolder="${QUNEXPATH}/bash/qx_utilities/diffusion_tractography_dense/auto_ptx_hcp_extended"
     fi
     if [[ ! -x ${AutoPtxFolder}/auto_ptx ]]; then
         echo "ERROR: auto_ptx not found in ${AutoPtxFolder}. Set AutoPtxFolder to the auto_ptx_hcp_extended folder of QuNex and re-run."
@@ -829,14 +829,14 @@ dwi_pre_tractography() {
     # -- Parse general parameters
     RunFolder="${SessionsFolder}/${CASE}/hcp/"
     # -- Specify command variable
-    QuNexCallToRun="${TOOLS}/${QUNEXREPO}/bash/qx_utilities/dwi_pre_tractography.sh ${RunFolder} ${CASE} 0 $DiffusionFolder"
+    QuNexCallToRun="${QUNEXPATH}/bash/qx_utilities/dwi_pre_tractography.sh ${RunFolder} ${CASE} 0 $DiffusionFolder"
     # -- QuNex bash execute function
     bash_call_execute
 }
 
 show_usage_dwi_pre_tractography() {
     echo ""; echo "qunex ${usage_input}"
-    ${TOOLS}/${QUNEXREPO}/bash/qx_utilities/dwi_pre_tractography.sh
+    ${QUNEXPATH}/bash/qx_utilities/dwi_pre_tractography.sh
 }
 
 # --------------------------------------------------------------------------------------------------------------------------------------------------
@@ -845,7 +845,7 @@ show_usage_dwi_pre_tractography() {
 
 dwi_probtrackx_dense_gpu() {
     # -- Specify command variable
-    QuNexCallToRun=". ${TOOLS}/${QUNEXREPO}/bash/qx_utilities/dwi_probtrackx_dense_gpu.sh \
+    QuNexCallToRun=". ${QUNEXPATH}/bash/qx_utilities/dwi_probtrackx_dense_gpu.sh \
     --sessionsfolder='${SessionsFolder}' \
     --session='${CASE}' \
     --diffusion_folder='${DiffusionFolder}' \
@@ -864,7 +864,7 @@ dwi_probtrackx_dense_gpu() {
 }
 show_usage_dwi_probtrackx_dense_gpu() {
     echo ""; echo "qunex ${usage_input}"
-    ${TOOLS}/${QUNEXREPO}/bash/qx_utilities/dwi_probtrackx_dense_gpu.sh
+    ${QUNEXPATH}/bash/qx_utilities/dwi_probtrackx_dense_gpu.sh
 }
 
 # ------------------------------------------------------------------------------------------------------------------------------
@@ -881,7 +881,7 @@ run_qc() {
         mkdir -p ${OutPath} &> /dev/null
     fi
     # -- Specify command variable
-    QuNexCallToRun=". ${TOOLS}/${QUNEXREPO}/bash/qx_utilities/run_qc.sh \
+    QuNexCallToRun=". ${QUNEXPATH}/bash/qx_utilities/run_qc.sh \
     --sessionsfolder='${SessionsFolder}' \
     --sessions='${CASE}' \
     --outpath='${OutPath}' \
@@ -918,7 +918,7 @@ run_qc() {
 
 show_usage_run_qc() {
     echo ""; echo "qunex ${usage_input}"
-    ${TOOLS}/${QUNEXREPO}/bash/qx_utilities/run_qc.sh
+    ${QUNEXPATH}/bash/qx_utilities/run_qc.sh
 }
 
 # =-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-==-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-==-=-
@@ -983,7 +983,7 @@ get_flags() {
 
 # -- Checks for version
 show_version() {
-    QuNexVer=`cat ${TOOLS}/${QUNEXREPO}/VERSION.md`
+    QuNexVer=`cat ${QUNEXPATH}/VERSION.md`
     echo "Quantitative Neuroimaging Environment & Toolbox (QuNex) Suite Version: ${QuNexVer}"
 }
 
@@ -1011,14 +1011,14 @@ fi
 if [[ ${1} == "--envsetup" ]] || [[ ${1} == "-envsetup" ]] || [[ ${1} == "envsetup" ]] || [[ ${1} == "environment" ]]; then
     show_version
     echo ""
-    echo "Printing help call for $TOOLS/$QUNEXREPO/env/qunex_environment.sh"
+    echo "Printing help call for ${QUNEXPATH}/env/qunex_environment.sh"
     echo ""
-    bash ${TOOLS}/$QUNEXREPO/env/qunex_environment.sh --help
+    bash ${QUNEXPATH}/env/qunex_environment.sh --help
     exit 0
 fi
 
 # -- Set and report version
-QuNexVer=`cat ${TOOLS}/${QUNEXREPO}/VERSION.md`
+QuNexVer=`cat ${QUNEXPATH}/VERSION.md`
 
 # ------------------------------------------------------------------------------
 # -- Args setup
@@ -1782,12 +1782,12 @@ if [ "$CommandToRun" == "qc_preproc" ] || [ "$CommandToRun" == "run_qc" ]; then
         if [ ! -z "$UserScenePath" ]; then
             echo "---> Provided --userscenepath but --userscenefile not specified."; echo "";
             echo "     Check your inputs and re-run."; echo "";
-            scenetemplatefolder="${TOOLS}/${QUNEXREPO}/qx_library/data/scenes/qc"
+            scenetemplatefolder="${QUNEXPATH}/qx_library/data/scenes/qc"
             echo "---> Reverting to QuNex defaults: ${scenetemplatefolder}"; echo ""
         fi
 
         if [ -z "$scenetemplatefolder" ]; then
-            scenetemplatefolder="${TOOLS}/${QUNEXREPO}/qx_library/data/scenes/qc"
+            scenetemplatefolder="${QUNEXPATH}/qx_library/data/scenes/qc"
             echo "---> Template folder path value not explicitly specified."; echo ""
             echo "---> Using QuNex defaults: ${scenetemplatefolder}"; echo ""
         fi
@@ -1796,7 +1796,7 @@ if [ "$CommandToRun" == "qc_preproc" ] || [ "$CommandToRun" == "run_qc" ]; then
             echo "---> Scene files found in:"; echo "`ls ${scenetemplatefolder}/*${Modality}*.scene`"; echo ""
         else
             echo "---> Specified folder contains no scenes: ${scenetemplatefolder}"; echo ""
-            scenetemplatefolder="${TOOLS}/${QUNEXREPO}/qx_library/data/scenes/qc"
+            scenetemplatefolder="${QUNEXPATH}/qx_library/data/scenes/qc"
             echo "---> Reverting to defaults: ${scenetemplatefolder} "; echo ""
         fi
     else

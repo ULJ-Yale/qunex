@@ -108,7 +108,7 @@ def get_qunex_version():
 
     Read from ``VERSION.md`` at the root of the source tree this module is part
     of, so the version reported is the version of the code that is running. A
-    deployed suite has the same file at ``$TOOLS/$QUNEXREPO``, which is read
+    deployed suite has the same file at ``$QUNEXPATH``, which is read
     when the source relative path cannot be, for an installation that places
     the python package somewhere else.
 
@@ -122,10 +122,9 @@ def get_qunex_version():
     """
     candidates = [VERSION_FILE]
 
-    tools = os.environ.get("TOOLS")
-    repo = os.environ.get("QUNEXREPO")
-    if tools and repo:
-        candidates.append(os.path.join(tools, repo, "VERSION.md"))
+    qunexpath = os.environ.get("QUNEXPATH")
+    if qunexpath:
+        candidates.append(os.path.join(qunexpath, "VERSION.md"))
 
     for candidate in candidates:
         try:

@@ -84,7 +84,7 @@ def run_qc_bold_study(tmp_path):
     custom.mkdir(parents=True)
     (custom / "custom_bold.scene").write_text(BOLD_TOKENS + "\n")
     # the templates, given with --scenetemplatefolder: the CI workflow has no
-    # qx_library, and no TOOLS or QUNEXREPO to find it with
+    # qx_library, and no QUNEXPATH to find it with
     scenes = tmp_path / "scenes"
     scenes.mkdir()
     (scenes / "template_bold_qc.wb.scene").write_text("default " + BOLD_TOKENS + "\n")
@@ -322,13 +322,13 @@ def test_run_qc_bold_overwrite_replaces_the_qc_it_renders(run_qc_bold_study, tmp
 
 
 def library_templates(tmp_path, *names):
-    """A QuNex library under TOOLS/QUNEXREPO that holds the named BOLD templates."""
-    library = tmp_path / "tools" / "repo" / "qx_library" / "data" / "scenes" / "qc"
+    """A QuNex library under QUNEXPATH that holds the named BOLD templates."""
+    library = tmp_path / "repo" / "qx_library" / "data" / "scenes" / "qc"
     library.mkdir(parents=True)
     for name in names:
         tokens = BOLD_TOKENS if name == "template_bold_qc.wb.scene" else FC_TOKENS
         (library / name).write_text(f"library {tokens}\n")
-    return {"TOOLS": str(tmp_path / "tools"), "QUNEXREPO": "repo"}
+    return {"QUNEXPATH": str(tmp_path / "repo")}
 
 
 BOLD_TEMPLATE_RUNS = [

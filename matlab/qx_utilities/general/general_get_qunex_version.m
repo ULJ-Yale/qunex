@@ -9,12 +9,8 @@ function [version] = general_get_qunex_version()
 %
 % SPDX-License-Identifier: GPL-3.0-or-later
 
-% read environment variables
-tools = getenv('TOOLS');
-qunexrepo = getenv('QUNEXREPO');
-
 % create the path to version file
-version_file = strcat(tools, '/', qunexrepo, '/VERSION.md');
+version_file = strcat(getenv('QUNEXPATH'), '/VERSION.md');
 
 % read the version file
 fid = fopen(version_file, 'r');

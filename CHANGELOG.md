@@ -17,6 +17,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 * Added `add_batch_labels`, which adds labels such as the group to the sessions in a batch file: the same labels to the sessions selected with `--sessions` and `--filter`, or the labels of each session from a table.
 * Added fixel-based analysis of diffusion data registered with HCP MMORF, with FSL WHIM: `fsl_whim_template`, `fsl_whim_metrics` and `fsl_whim_glm`.
 * An extension found in several extensions folders is now used from the last of them only, with a warning, so a developer's copy fully replaces the installed one.
+* `QUNEXREPO` can now be an absolute path, so a QuNex clone no longer has to be in `$TOOLS`.
 * Fixed `QUNEXEXTENSIONSFOLDERS` naming more than one folder: QuNex ignored all of them once the environment was sourced.
 * `compute_bold_fc`, `extract_roi` and `run_qc` now fail when a call fails or its result is missing, including `.nii.gz` and list runs of `compute_bold_fc` and `eddyqcstats` without `dwi_eddy_qc`.
 * `hcp_msmall` and `hcp_dedrift_and_resample` now also resample `MRcorrThickness` by default.

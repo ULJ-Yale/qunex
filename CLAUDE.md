@@ -302,7 +302,7 @@ tests, needs it added there.) When
 this catches something, **fix what reads the variable rather than adding a fixture that sets
 it**: a fixture turns CI green and leaves the failure waiting for anyone who imports QuNex
 without the environment. `general/log/report.py`'s `get_qunex_version` is the pattern — it
-resolves `VERSION.md` from its own source tree, falls back to `$TOOLS/$QUNEXREPO`, and returns
+resolves `VERSION.md` from its own source tree, falls back to `$QUNEXPATH`, and returns
 `unknown` rather than raising, because that string heads every log file. Where a test genuinely
 needs a variable, it sets it itself: `tests/test_registry_drift.py` and
 `tests/test_gmri_dispatch.py` both point `QUNEXPATH` at the repository root.

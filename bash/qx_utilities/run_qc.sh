@@ -58,7 +58,7 @@ Parameters:
         are then moved to the above directory.
 
         Note: If using 'general' modality, then visualization is
-        $TOOLS/$QUNEXREPO/qx_library/data/scenes/qc/template_general_qc.wb.scene
+        ${QUNEXPATH}/qx_library/data/scenes/qc/template_general_qc.wb.scene
 
         This will work on any input file within the
         session-specific data hierarchy.
@@ -91,7 +91,7 @@ Parameters:
         variants. E.g. ~/hcp/sub001 & ~/hcp/sub001-run2 ---> Here 'run2' would be
         specified as --hcp_suffix='-run2'
 
-    --scenetemplatefolder (str, default '${TOOLS}/${QUNEXREPO}/qx_library/data/scenes/qc'):
+    --scenetemplatefolder (str, default '${QUNEXPATH}/qx_library/data/scenes/qc'):
         The template folder: an absolute path, or one relative to the study
         folder. It holds the template of the modality,
         template_<modality>_qc.wb.scene, and for --boldfc
@@ -218,7 +218,7 @@ Parameters:
         Note: The provided scene has to conform to QuNex QC template
         standards.
 
-        See $TOOLS/$QUNEXREPO/qx_library/data/scenes/qc/ for example templates.
+        See ${QUNEXPATH}/qx_library/data/scenes/qc/ for example templates.
         The qc path has to contain relevant files for the provided scene.
 
     --omitdefaults (str, default 'no'):
@@ -448,16 +448,6 @@ Notes:
         to QC flexibly.
 
 Examples:
-    Run directly via::
-
-        ${TOOLS}/${QUNEXREPO}/bash/qx_utilities/run_qc.sh \\
-            --<parameter1> \\
-            --<parameter2> \\
-            --<parameter3> ... \\
-            --<parameterN>
-
-    NOTE: --scheduler is not available via direct script call.
-
     Run via::
 
         qunex run_qc \\
@@ -871,11 +861,11 @@ if [ -z "$UserSceneFile" ]; then
     if [ ! -z "$UserScenePath" ]; then
         echo "---> Provided --userscenepath but --userscenefile not specified."
         echo "     Check your inputs and re-run.";
-        scenetemplatefolder="${TOOLS}/${QUNEXREPO}/qx_library/data/scenes/qc"
+        scenetemplatefolder="${QUNEXPATH}/qx_library/data/scenes/qc"
         echo "---> Reverting to QuNex defaults: ${scenetemplatefolder}"; echo ""
     fi
     if [ -z "$scenetemplatefolder" ]; then
-        scenetemplatefolder="${TOOLS}/${QUNEXREPO}/qx_library/data/scenes/qc"
+        scenetemplatefolder="${QUNEXPATH}/qx_library/data/scenes/qc"
         echo "---> Template folder path value not explicitly specified."; echo ""
         echo "---> Using QuNex defaults: ${scenetemplatefolder}"; echo ""
     fi
@@ -885,7 +875,7 @@ if [ -z "$UserSceneFile" ]; then
         echo "`ls ${scenetemplatefolder}/*${modality_lower}*.scene` "; echo ""
     else
         echo "---> Specified folder contains no scenes: ${scenetemplatefolder}"
-        scenetemplatefolder="${TOOLS}/${QUNEXREPO}/qx_library/data/scenes/qc"
+        scenetemplatefolder="${QUNEXPATH}/qx_library/data/scenes/qc"
         echo "---> Reverting to defaults: ${scenetemplatefolder} "; echo ""
     fi
 else
@@ -988,7 +978,7 @@ if [ "$Modality" = "BOLD" ]; then
         BOLDTemplate="template_${modality_lower}_qc.wb.scene"
     fi
     if [ -n "$BOLDTemplate" ] && [ ! -f "${scenetemplatefolder}/${BOLDTemplate}" ]; then
-        LibraryTemplateFolder="${TOOLS}/${QUNEXREPO}/qx_library/data/scenes/qc"
+        LibraryTemplateFolder="${QUNEXPATH}/qx_library/data/scenes/qc"
         if [ -f "${LibraryTemplateFolder}/${BOLDTemplate}" ]; then
             echo "---> ${scenetemplatefolder} holds no ${BOLDTemplate}."
             echo "---> Reverting to defaults: ${LibraryTemplateFolder}"; echo ""
