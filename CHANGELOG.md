@@ -30,6 +30,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 * Fixed some bugs in the DWI pipeline.
 * `dwi_probtrackx_dense_gpu` can now run the GPU tracking and the CPU post-processing as separate jobs (`--postprocess`), and redoes a failed post-processing without tracking again.
 * Commands now report a folder in which they can not lock a file instead of waiting forever, and `import_bids` skips archiving to a folder it can not create.
+* `run_palm` now runs PALM in Octave or MATLAB as set with `USEOCTAVE`, like the rest of QuNex, instead of following the setting inside PALM's own script.
 * Fixed `run_palm` failing on CIFTI data when the mask was saved by QuNex, ignoring `T3DHEC` on volume data, and removing its own input with `--overwrite=yes` when the input's name started with the root.
 * Fixed several smaller bugs and made many optimizations that should make QuNex more stable and faster.
 

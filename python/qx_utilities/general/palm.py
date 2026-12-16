@@ -31,11 +31,37 @@ import gzip
 import shutil
 import glob
 import re
+import shlex
 from functools import reduce
 
 import qx_utilities.general.exceptions as ge
 import qx_utilities.general.core as gc
 import qx_utilities.general.img as gi
+import qx_utilities.general.matlab as gm
+
+
+def _palm_command(arguments):
+    """
+    The command that runs PALM with a list of arguments, in Octave or MATLAB.
+
+    PALM is called as a function in the runtime the rest of QuNex uses, which
+    `USEOCTAVE` sets, and not through its own launcher: that one picks the
+    runtime by a setting inside the file.
+    """
+    palmdir, *arguments = [
+        "'%s'" % e.replace("'", "''") for e in [os.environ["PALMDIR"], *arguments]
+    ]
+    call = "addpath(%s); try, palm(%s); catch ME, palm_error(ME); exit(1); end; exit(0)" % (
+        palmdir,
+        ", ".join(arguments),
+    )
+
+    runtime = shlex.split(gm.mcommand)
+    if os.path.basename(runtime[0]) == "matlab":
+        # as the launcher does: the parts of a cifti image run in parallel, one per core
+        runtime.insert(1, "-singleCompThread")
+
+    return runtime + [call]
 
 
 def run_palm(
@@ -311,6 +337,12 @@ def run_palm(
             For ptseries it might be necessary to specify transposedata in
             argument string for the data to be interpreted correctly.
 
+            PALM is run in Octave or in MATLAB, whichever QuNex is set to use:
+            in Octave if the USEOCTAVE environment variable is TRUE or the
+            ~/.qunexuseoctave file exists when the QuNex environment is sourced,
+            and in MATLAB otherwise. The setting inside PALM's own palm script
+            is not used.
+
     Examples:
         ::
 
@@ -330,6 +362,15 @@ def run_palm(
             "Can not find HCP Template files!",
         )
     atlas = os.path.join(os.environ["QUNEXPATH"], "qx_library", "data", "atlases")
+
+    palmdir = os.environ.get("PALMDIR")
+    if not palmdir or not os.path.isfile(os.path.join(palmdir, "palm.m")):
+        raise ge.CommandError(
+            "run_palm",
+            "PALM not found.",
+            "The PALMDIR environment variable has to name the folder with palm.m, it is set to: %s"
+            % (palmdir),
+        )
 
     # --- check for number of input files
     images = [e.strip() for e in image.split("|")]
@@ -379,7 +420,10 @@ def run_palm(
     if palm_args is not None:
         palm_args = [e.strip() for e in palm_args.split("|")]
         for a in palm_args:
-            a = [e.strip() for e in a.split(":")]
+            # each word is an argument of its own, and an empty one is none
+            a = a.replace(":", " ").split()
+            if not a:
+                continue
             if len(a) == 1:
                 arguments[a[0]] = None
             else:
@@ -677,16 +721,16 @@ def run_palm(
         # -- custom 2D TFCE settings
         if "T2DHEC" in arguments:
             t2hec = arguments.pop("T2DHEC")
-            t2set = "-tfce_H %s -tfce_E %s -tfce_C %s" % (t2hec[0], t2hec[1], t2hec[2])
+            t2set = ["-tfce_H", t2hec[0], "-tfce_E", t2hec[1], "-tfce_C", t2hec[2]]
         else:
-            t2set = "-tfce2D"
+            t2set = ["-tfce2D"]
 
         # -- custom 3D TFCE settings
         if "T3DHEC" in arguments:
             t3hec = arguments.pop("T3DHEC")
-            t3set = "-tfce_H %s -tfce_E %s -tfce_C %s" % (t3hec[0], t3hec[1], t3hec[2])
+            t3set = ["-tfce_H", t3hec[0], "-tfce_E", t3hec[1], "-tfce_C", t3hec[2]]
         else:
-            t3set = None
+            t3set = []
 
         # --- put together statistics and other related arguments
         sargs = []
@@ -700,16 +744,14 @@ def run_palm(
             print(" ---> running PALM for NIfTI input")
             infiles = set_in_files(root, "volume.nii", nimages)
             inargs = ["-m", mask_volume]
-            command = (
-                ["palm"] + infiles + inargs + dargs + sargs + ["-o", root + "_volume"]
-            )
-            if "-T" in command and t3set is not None:
-                command += [t3set]
-            if subprocess.call(command):
+            command = infiles + inargs + dargs + sargs + ["-o", root + "_volume"]
+            if "-T" in command:
+                command += t3set
+            if subprocess.call(_palm_command(command)):
                 raise ge.CommandFailed(
                     "run_palm",
                     "PALM failed",
-                    "The PALM command failed to run: %s" % (" ".join(command)),
+                    "The PALM command failed to run: palm %s" % (" ".join(command)),
                     "Please check your settings!",
                 )
 
@@ -720,12 +762,12 @@ def run_palm(
                 inargs = ["-m", mask_cifti]
             else:
                 inargs = []
-            command = ["palm"] + infiles + inargs + dargs + sargs + ["-o", root]
-            if subprocess.call(command):
+            command = infiles + inargs + dargs + sargs + ["-o", root]
+            if subprocess.call(_palm_command(command)):
                 raise ge.CommandFailed(
                     "run_palm",
                     "PALM failed",
-                    "The PALM command failed to run: %s" % (" ".join(command)),
+                    "The PALM command failed to run: palm %s" % (" ".join(command)),
                     "Please check your settings!",
                 )
 
@@ -737,23 +779,16 @@ def run_palm(
                 print("     ... Volume")
                 infiles = set_in_files(root, "volume.nii", nimages)
                 inargs = ["-m", mask_volume]
-                command = (
-                    ["palm"]
-                    + infiles
-                    + inargs
-                    + dargs
-                    + sargs
-                    + ["-o", root + "_volume"]
-                )
+                command = infiles + inargs + dargs + sargs + ["-o", root + "_volume"]
+                if "-T" in command:
+                    command += t3set
                 calls.append(
                     {
                         "name": "PALM Volume",
-                        "args": command,
+                        "args": _palm_command(command),
                         "sout": root + "_volume.log",
                     }
                 )
-                if "-T" in command and t3set is not None:
-                    command += [t3set]
 
             print("     ... Left Surface")
             infiles = set_in_files(root, "left.func.gii", nimages)
@@ -765,13 +800,13 @@ def run_palm(
                     atlas, "hcp", "Q1-Q6_R440.L.midthickness.32k_fs_LR.surf.gii"
                 ),
             ]
-            command = ["palm"] + infiles + inargs + dargs + sargs + ["-o", root + "_L"]
+            command = infiles + inargs + dargs + sargs + ["-o", root + "_L"]
             if "-T" in command:
-                command += [t2set]
+                command += t2set
             calls.append(
                 {
                     "name": "PALM Left Surface",
-                    "args": command,
+                    "args": _palm_command(command),
                     "sout": root + "_left_surface.log",
                 }
             )
@@ -786,13 +821,13 @@ def run_palm(
                     atlas, "hcp", "Q1-Q6_R440.R.midthickness.32k_fs_LR.surf.gii"
                 ),
             ]
-            command = ["palm"] + infiles + inargs + dargs + sargs + ["-o", root + "_R"]
+            command = infiles + inargs + dargs + sargs + ["-o", root + "_R"]
             if "-T" in command:
-                command += [t2set]
+                command += t2set
             calls.append(
                 {
                     "name": "PALM Right Surface",
-                    "args": command,
+                    "args": _palm_command(command),
                     "sout": root + "_right_surface.log",
                 }
             )

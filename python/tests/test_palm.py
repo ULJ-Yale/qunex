@@ -1,6 +1,8 @@
 import getpass
 import os
+import re
 import shutil
+import subprocess
 import tempfile
 from datetime import datetime
 
@@ -9,21 +11,22 @@ import numpy as np
 import pytest
 
 import qx_utilities.general.exceptions as ge
+from qx_utilities.general import matlab as gm
 from qx_utilities.general import palm
 from qx_utilities.general.palm import run_palm
 
 from .utils import get_test_data_path
 
-# run_palm shells out to palm and wb_command and reads the HCP templates under
-# QUNEXPATH, none of which exist outside a QuNex install, so skip rather than
-# fail there (this is what keeps the test out of the way on a CI runner)
+# run_palm runs PALM in Octave or MATLAB, shells out to wb_command and reads the
+# HCP templates under QUNEXPATH, none of which exist outside a QuNex install, so
+# skip rather than fail there (this is what keeps the test out of the way on a CI
+# runner)
 _missing = [
     name
-    for name in ("palm", "wb_command")
+    for name in (gm.mcommand.split()[0], "wb_command")
     if shutil.which(name) is None
 ]
-if "QUNEXPATH" not in os.environ:
-    _missing.append("QUNEXPATH")
+_missing += [name for name in ("QUNEXPATH", "PALMDIR") if name not in os.environ]
 
 requires_palm = pytest.mark.skipif(
     bool(_missing),
@@ -63,20 +66,54 @@ def test_run_palm():
 
 @pytest.fixture
 def palm_calls(monkeypatch, tmp_path):
-    """Record the calls to PALM instead of making them, in an empty folder."""
+    """
+    Record the calls to PALM instead of making them, in an empty folder: the
+    command, and the arguments PALM is given in it.
+    """
     calls = []
 
     def call(command):
+        arguments = _palm_arguments(command)
         # the files are removed at the end, so note now which extensions the mask has
-        mask = command[command.index("-m") + 1]
+        mask = arguments[arguments.index("-m") + 1]
         codes = [int(e.get_code()) for e in _extensions(nib.load(mask))]
-        calls.append({"command": command, "mask": mask, "codes": codes})
+        calls.append(
+            {"command": command, "arguments": arguments, "mask": mask, "codes": codes}
+        )
         return 0
 
     monkeypatch.setattr(palm.subprocess, "call", call)
+    monkeypatch.setattr(gm, "mcommand", OCTAVE)
     monkeypatch.setenv("QUNEXPATH", str(tmp_path))
+    monkeypatch.setenv("PALMDIR", str(_palm_folder(tmp_path)))
     monkeypatch.chdir(tmp_path)
     return calls
+
+
+# QUNEXMCOMMAND as env/qunex_environment.sh sets it, with USEOCTAVE and without
+OCTAVE = "octave -q --eval"
+MATLAB = "matlab -nodisplay -nosplash -r"
+
+
+def _palm_folder(tmp_path):
+    """A PALM that writes the arguments it is given, and fails when one is `-fail`."""
+    folder = tmp_path / "palm's folder"
+    folder.mkdir()
+    (folder / "palm.m").write_text(
+        "function palm(varargin)\n"
+        "fprintf('[%s]\\n', varargin{:});\n"
+        "if any(strcmp(varargin, '-fail')), error('PALM went wrong'); end\n"
+    )
+    (folder / "palm_error.m").write_text(
+        "function palm_error(ME)\nfprintf('%s\\n', ME.message);\n"
+    )
+    return folder
+
+
+def _palm_arguments(command):
+    """The arguments in the call to PALM, the last word of the command."""
+    call = re.search(r"try, palm\((.*)\); catch ME, ", command[-1]).group(1)
+    return [e.replace("''", "'") for e in re.findall(r"'((?:[^']|'')*)'", call)]
 
 
 def _extensions(image):
@@ -134,8 +171,11 @@ def test_volume_input_takes_the_3d_tfce_settings(palm_calls):
         "image.nii.gz", mask="mask.nii.gz", root="out", palm_args="T|T3DHEC:4:1:6"
     )
 
-    command = " ".join(palm_calls[0]["command"])
-    assert command.endswith("-tfce_H 4 -tfce_E 1 -tfce_C 6")
+    # each an argument of its own: PALM is called as a function, and does not
+    # know an option given as one text with its value
+    assert palm_calls[0]["arguments"][-6:] == [
+        "-tfce_H", "4", "-tfce_E", "1", "-tfce_C", "6"
+    ]
 
 
 def test_unknown_image_format_is_reported(palm_calls):
@@ -146,3 +186,100 @@ def test_unknown_image_format_is_reported(palm_calls):
 
     assert "Unsuported file format" in error.value.report
     assert not palm_calls
+
+
+def test_split_cifti_input_takes_the_tfce_settings(palm_calls, monkeypatch, tmp_path):
+    """The volume takes the 3D settings and the surfaces the 2D ones."""
+    calls = []
+
+    def parallel(jobs, cores=None):
+        calls.extend(jobs)
+        return [{"name": job["name"], "exit": 0, "log": job["sout"]} for job in jobs]
+
+    monkeypatch.setattr(palm.gc, "run_external_parallel", parallel)
+    monkeypatch.setattr(palm.subprocess, "call", lambda command: 0)
+    _cifti("image.dscalar.nii", np.ones((4, 5)))
+
+    run_palm(
+        "image.dscalar.nii", root="out", cleanup="no", palm_args="T|T2DHEC:2:1:26|T3DHEC:4:1:6"
+    )
+
+    tails = {call["name"]: _palm_arguments(call["args"])[-6:] for call in calls}
+    surface = ["-tfce_H", "2", "-tfce_E", "1", "-tfce_C", "26"]
+    assert tails == {
+        "PALM Volume": ["-tfce_H", "4", "-tfce_E", "1", "-tfce_C", "6"],
+        "PALM Left Surface": surface,
+        "PALM Right Surface": surface,
+    }
+
+
+def test_palm_args_are_words(palm_calls):
+    """PALM's launcher dropped an empty argument and split one at its spaces."""
+    _volume("image.nii.gz", np.ones((2, 2, 2, 4)))
+    _volume("mask.nii.gz", np.ones((2, 2, 2)))
+
+    run_palm(
+        "image.nii.gz", mask="mask.nii.gz", root="out",
+        palm_args="n: 500|zstat:remove|accel tail|fdr:|",
+    )
+
+    arguments = palm_calls[0]["arguments"]
+    assert arguments[4:-2] == ["-n", "500", "-accel", "tail", "-fdr"]
+
+
+# ==============================================================================
+#                                                the runtime, Octave or MATLAB
+
+
+@pytest.mark.parametrize(
+    "mcommand, runtime",
+    [
+        (OCTAVE, ["octave", "-q", "--eval"]),
+        (MATLAB, ["matlab", "-singleCompThread", "-nodisplay", "-nosplash", "-r"]),
+    ],
+)
+def test_palm_runs_in_the_runtime_of_qunex(palm_calls, monkeypatch, mcommand, runtime):
+    """PALM's own launcher takes it from a setting inside the file instead."""
+    monkeypatch.setattr(gm, "mcommand", mcommand)
+    _volume("image.nii.gz", np.ones((2, 2, 2, 4)))
+    _volume("mask.nii.gz", np.ones((2, 2, 2)))
+
+    run_palm("image.nii.gz", mask="mask.nii.gz", root="out")
+
+    assert palm_calls[0]["command"][:-1] == runtime
+
+
+def test_palm_that_is_not_there_is_reported(palm_calls, monkeypatch, tmp_path):
+    _volume("image.nii.gz", np.ones((2, 2, 2, 4)))
+    _volume("out_earlier.nii.gz", np.ones((2, 2, 2)))
+
+    for palmdir in (None, str(tmp_path)):
+        if palmdir is None:
+            monkeypatch.delenv("PALMDIR")
+        else:
+            monkeypatch.setenv("PALMDIR", palmdir)
+        with pytest.raises(ge.CommandError) as error:
+            run_palm("image.nii.gz", root="out", overwrite="yes")
+        assert "PALM not found." in error.value.report
+
+    # found out before the results of an earlier run are removed
+    assert os.path.exists("out_earlier.nii.gz")
+
+
+@pytest.mark.skipif(shutil.which("octave") is None, reason="needs octave")
+def test_octave_hands_the_arguments_on_and_fails_with_palm(monkeypatch, tmp_path):
+    monkeypatch.setattr(gm, "mcommand", OCTAVE)
+    monkeypatch.setenv("PALMDIR", str(_palm_folder(tmp_path)))
+    arguments = ["-i", "it's a file.nii", "-n", "100", "-o", 'a "b" $HOME %s\\n']
+
+    done = subprocess.run(
+        palm._palm_command(arguments), capture_output=True, text=True
+    )
+    assert done.returncode == 0, done.stderr
+    assert done.stdout == "".join(f"[{e}]\n" for e in arguments)
+
+    failed = subprocess.run(
+        palm._palm_command(["-fail"]), capture_output=True, text=True
+    )
+    assert failed.returncode == 1
+    assert "PALM went wrong" in failed.stdout
